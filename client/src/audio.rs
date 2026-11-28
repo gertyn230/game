@@ -1,6 +1,17 @@
-//! Система звуків та музики — усі звуки згенеровано процедурно (CC0, без авторських прав)
-use macroquad::audio::{load_sound, play_sound, play_sound_once, Sound, PlaySoundParams};
+//! Система звуків та музики — усі звуки вбудовано безпосередньо в бінарник (CC0, без авторських прав)
+use macroquad::audio::{load_sound_from_bytes, play_sound, Sound, PlaySoundParams};
 use std::collections::HashMap;
+
+const HIT_WAV: &[u8] = include_bytes!("../assets/sounds/hit.wav");
+const CRAFT_WAV: &[u8] = include_bytes!("../assets/sounds/craft.wav");
+const PICKUP_WAV: &[u8] = include_bytes!("../assets/sounds/pickup.wav");
+const EAT_WAV: &[u8] = include_bytes!("../assets/sounds/eat.wav");
+const DRINK_WAV: &[u8] = include_bytes!("../assets/sounds/drink.wav");
+const CLICK_WAV: &[u8] = include_bytes!("../assets/sounds/click.wav");
+const STEP_WAV: &[u8] = include_bytes!("../assets/sounds/step.wav");
+const DEATH_WAV: &[u8] = include_bytes!("../assets/sounds/death.wav");
+const CRIT_WAV: &[u8] = include_bytes!("../assets/sounds/crit.wav");
+const MUSIC_WAV: &[u8] = include_bytes!("../assets/music/menu_music.wav");
 
 pub struct AudioManager {
     pub sounds: HashMap<String, Sound>,
@@ -23,66 +34,74 @@ impl AudioManager {
         }
     }
 
-    /// Завантажити всі звуки (викликати при старті)
+    /// Завантажити всі звуки (викликати при старті) — завантажуються напряму з пам'яті
     pub async fn load_all(&mut self) {
-        // Ігрові дії (імена відповідають audio.play("…") у main.rs)
-        self.try_load("hit",    "assets/sounds/hit").await;
-        self.try_load("craft",  "assets/sounds/craft").await;
-        self.try_load("eat",    "assets/sounds/eat").await;
-        self.try_load("drink",  "assets/sounds/drink").await;
-        self.try_load("pickup", "assets/sounds/pickup").await;
-        self.try_load("step",   "assets/sounds/step").await;
-        self.try_load("death",  "assets/sounds/death").await;
-        self.try_load("crit",   "assets/sounds/crit").await;
-        self.try_load("click",  "assets/sounds/click").await;
+        let entries: [(&str, &[u8]); 9] = [
+            ("hit", HIT_WAV),
+            ("craft", CRAFT_WAV),
+            ("pickup", PICKUP_WAV),
+            ("eat", EAT_WAV),
+            ("drink", DRINK_WAV),
+            ("click", CLICK_WAV),
+            ("step", STEP_WAV),
+            ("death", DEATH_WAV),
+            ("crit", CRIT_WAV),
+        ];
 
-        // UI звуки (сумісність із підпапками)
-        self.try_load("button_click", "assets/sounds/ui/button_click").await;
-
-        // Дії (сумісність, якщо хтось додасть .ogg)
-        self.try_load("chop_tree",  "assets/sounds/actions/chop_tree").await;
-        self.try_load("mine_stone", "assets/sounds/actions/mine_stone").await;
-        self.try_load("dig_dirt",   "assets/sounds/actions/dig_dirt").await;
-        self.try_load("craft_item", "assets/sounds/actions/craft_item").await;
-
-        // Гравець
-        self.try_load("footstep_grass", "assets/sounds/player/footstep_grass").await;
-        self.try_load("pickup_item",    "assets/sounds/player/pickup_item").await;
-
-        // Фонова музика (пробуємо .wav та .ogg)
-        self.try_load_music("assets/music/menu_music").await;
-    }
-
-    /// Спробувати завантажити .wav, потім .ogg
-    async fn try_load(&mut self, name: &str, base: &str) {
-        for ext in &["wav", "ogg"] {
-            let path = format!("{}.{}", base, ext);
-            if let Ok(sound) = load_sound(&path).await {
-                self.sounds.insert(name.to_string(), sound);
-                return;
+        for (name, data) in entries {
+            match load_sound_from_bytes(data).await {
+                Ok(sound) => {
+                    self.sounds.insert(name.to_string(), sound);
+                }
+                Err(e) => {
+                    eprintln!("Warning: failed to load sound {}: {:?}", name, e);
+                }
             }
         }
-    }
 
-    /// Спробувати завантажити музику (.wav, потім .ogg)
-    async fn try_load_music(&mut self, base: &str) {
-        for ext in &["wav", "ogg"] {
-            let path = format!("{}.{}", base, ext);
-            if let Ok(sound) = load_sound(&path).await {
+        // Псевдоніми для зворотної сумісності
+        if let Some(click) = self.sounds.get("click").cloned() {
+            self.sounds.insert("button_click".to_string(), click);
+        }
+        if let Some(hit) = self.sounds.get("hit").cloned() {
+            self.sounds.insert("chop_tree".to_string(), hit.clone());
+            self.sounds.insert("mine_stone".to_string(), hit.clone());
+            self.sounds.insert("dig_dirt".to_string(), hit);
+        }
+        if let Some(craft) = self.sounds.get("craft").cloned() {
+            self.sounds.insert("craft_item".to_string(), craft);
+        }
+        if let Some(pickup) = self.sounds.get("pickup").cloned() {
+            self.sounds.insert("pickup_item".to_string(), pickup);
+        }
+        if let Some(step) = self.sounds.get("step").cloned() {
+            self.sounds.insert("footstep_grass".to_string(), step);
+        }
+
+        // Фонова музика
+        match load_sound_from_bytes(MUSIC_WAV).await {
+            Ok(sound) => {
                 self.music = Some(sound);
-                return;
+            }
+            Err(e) => {
+                eprintln!("Warning: failed to load music: {:?}", e);
             }
         }
     }
 
-    /// Програти звук
+    /// Програти звук із заданою гучністю
     pub fn play(&self, name: &str) {
         if !self.sounds_enabled {
             return;
         }
         if let Some(sound) = self.sounds.get(name) {
-            macroquad::audio::set_sound_volume(sound, self.sound_volume);
-            play_sound_once(sound);
+            play_sound(
+                sound,
+                PlaySoundParams {
+                    looped: false,
+                    volume: self.sound_volume,
+                },
+            );
         }
     }
 
@@ -118,16 +137,11 @@ impl AudioManager {
         self.music_volume = music_vol;
         self.sound_volume = sound_vol;
 
-        // Якщо музику вимкнули - зупинити
         if was_music_enabled && !music_enabled {
             self.stop_music();
-        }
-        // Якщо увімкнули - запустити
-        else if !was_music_enabled && music_enabled {
+        } else if !was_music_enabled && music_enabled {
             self.play_music();
-        }
-        // Якщо просто змінили гучність - оновити
-        else if music_enabled {
+        } else if music_enabled {
             if let Some(ref music) = self.music {
                 macroquad::audio::set_sound_volume(music, music_vol);
             }

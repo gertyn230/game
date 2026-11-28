@@ -477,6 +477,7 @@ async fn main() {
             let account_user = acc_ui.active.as_ref().map(|a| a.username.as_str());
             let action = game_state.update(&font, &mut settings, account_user, g.gold);
             if let Some(act) = action {
+                audio.play("click");
                 match act {
                     MenuAction::Play | MenuAction::Continue | MenuAction::NewGame => {
                         if acc_ui.active.is_some() {
@@ -630,6 +631,7 @@ async fn main() {
                                 }
                             }
                         } else {
+                            audio.play("click");
                             cmds.push(c);
                         }
                     } else if ui.menu {
