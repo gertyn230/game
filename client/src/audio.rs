@@ -1,4 +1,4 @@
-//! Система звуків та музики
+//! Система звуків та музики — усі звуки згенеровано процедурно (CC0, без авторських прав)
 use macroquad::audio::{load_sound, play_sound, play_sound_once, Sound, PlaySoundParams};
 use std::collections::HashMap;
 
@@ -25,52 +25,52 @@ impl AudioManager {
 
     /// Завантажити всі звуки (викликати при старті)
     pub async fn load_all(&mut self) {
-        // UI звуки
-        self.load_sound_if_exists("button_click", "assets/sounds/ui/button_click.ogg").await;
-        self.load_sound_if_exists("button_hover", "assets/sounds/ui/button_hover.ogg").await;
-        self.load_sound_if_exists("menu_open", "assets/sounds/ui/menu_open.ogg").await;
-        self.load_sound_if_exists("menu_close", "assets/sounds/ui/menu_close.ogg").await;
+        // Ігрові дії (імена відповідають audio.play("…") у main.rs)
+        self.try_load("hit",    "assets/sounds/hit").await;
+        self.try_load("craft",  "assets/sounds/craft").await;
+        self.try_load("eat",    "assets/sounds/eat").await;
+        self.try_load("drink",  "assets/sounds/drink").await;
+        self.try_load("pickup", "assets/sounds/pickup").await;
+        self.try_load("step",   "assets/sounds/step").await;
+        self.try_load("death",  "assets/sounds/death").await;
+        self.try_load("crit",   "assets/sounds/crit").await;
+        self.try_load("click",  "assets/sounds/click").await;
 
-        // Звуки гравця
-        self.load_sound_if_exists("footstep_grass", "assets/sounds/player/footstep_grass.ogg").await;
-        self.load_sound_if_exists("footstep_dirt", "assets/sounds/player/footstep_dirt.ogg").await;
-        self.load_sound_if_exists("pickup_item", "assets/sounds/player/pickup_item.ogg").await;
-        self.load_sound_if_exists("eat", "assets/sounds/player/eat.ogg").await;
-        self.load_sound_if_exists("drink", "assets/sounds/player/drink.ogg").await;
+        // UI звуки (сумісність із підпапками)
+        self.try_load("button_click", "assets/sounds/ui/button_click").await;
 
-        // Звуки дій
-        self.load_sound_if_exists("dig_dirt", "assets/sounds/actions/dig_dirt.ogg").await;
-        self.load_sound_if_exists("chop_tree", "assets/sounds/actions/chop_tree.ogg").await;
-        self.load_sound_if_exists("mine_stone", "assets/sounds/actions/mine_stone.ogg").await;
-        self.load_sound_if_exists("craft_item", "assets/sounds/actions/craft_item.ogg").await;
+        // Дії (сумісність, якщо хтось додасть .ogg)
+        self.try_load("chop_tree",  "assets/sounds/actions/chop_tree").await;
+        self.try_load("mine_stone", "assets/sounds/actions/mine_stone").await;
+        self.try_load("dig_dirt",   "assets/sounds/actions/dig_dirt").await;
+        self.try_load("craft_item", "assets/sounds/actions/craft_item").await;
 
-        // Звуки оточення
-        self.load_sound_if_exists("wind", "assets/sounds/ambient/wind.ogg").await;
-        self.load_sound_if_exists("birds", "assets/sounds/ambient/birds.ogg").await;
-        self.load_sound_if_exists("night_crickets", "assets/sounds/ambient/night_crickets.ogg").await;
+        // Гравець
+        self.try_load("footstep_grass", "assets/sounds/player/footstep_grass").await;
+        self.try_load("pickup_item",    "assets/sounds/player/pickup_item").await;
 
-        // Фонова музика для меню
-        self.load_music_if_exists("assets/music/menu_music.ogg").await;
+        // Фонова музика (пробуємо .wav та .ogg)
+        self.try_load_music("assets/music/menu_music").await;
     }
 
-    async fn load_sound_if_exists(&mut self, name: &str, path: &str) {
-        match load_sound(path).await {
-            Ok(sound) => {
+    /// Спробувати завантажити .wav, потім .ogg
+    async fn try_load(&mut self, name: &str, base: &str) {
+        for ext in &["wav", "ogg"] {
+            let path = format!("{}.{}", base, ext);
+            if let Ok(sound) = load_sound(&path).await {
                 self.sounds.insert(name.to_string(), sound);
-            }
-            Err(_) => {
-                // Файл не знайдено - нічого страшного, просто не буде звуку
+                return;
             }
         }
     }
 
-    async fn load_music_if_exists(&mut self, path: &str) {
-        match load_sound(path).await {
-            Ok(sound) => {
+    /// Спробувати завантажити музику (.wav, потім .ogg)
+    async fn try_load_music(&mut self, base: &str) {
+        for ext in &["wav", "ogg"] {
+            let path = format!("{}.{}", base, ext);
+            if let Ok(sound) = load_sound(&path).await {
                 self.music = Some(sound);
-            }
-            Err(_) => {
-                // Музика не знайдена
+                return;
             }
         }
     }

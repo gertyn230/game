@@ -291,6 +291,7 @@ async fn main() {
         acc_ui.username = creds.username;
     }
     let mut main_menu_account_open = false;
+    let mut step_timer = 0.0f32;
 
     loop {
         let dt = get_frame_time().min(0.05);
@@ -621,7 +622,11 @@ async fn main() {
                                 let outcome = g.act_target(now, &mut out, texts, None);
                                 spawn_hit_feedback(outcome, &mut floating_texts, now, texts);
                                 if outcome != HitOutcome::None {
-                                    audio.play("hit");
+                                    if outcome == HitOutcome::PickupDrop {
+                                        audio.play("pickup");
+                                    } else {
+                                        audio.play("hit");
+                                    }
                                 }
                             }
                         } else {
@@ -647,7 +652,11 @@ async fn main() {
                                 let outcome = g.act_target(now, &mut out, texts, Some((target.x, target.y)));
                                 spawn_hit_feedback(outcome, &mut floating_texts, now, texts);
                                 if outcome != HitOutcome::None {
-                                    audio.play("hit");
+                                    if outcome == HitOutcome::PickupDrop {
+                                        audio.play("pickup");
+                                    } else {
+                                        audio.play("hit");
+                                    }
                                 }
                             }
                         }
@@ -1297,9 +1306,26 @@ async fn main() {
         }
 
         // ---------- логика ----------
+        let hp_before = g.hp;
         g.tick(dt, now, &Input { dir, hold }, &mut out, texts);
         g.particles.update(dt);
         let (px, py) = (g.x, g.y);
+
+        // Звук смерті
+        if hp_before > 0.0 && g.hp > 0.0 && g.hp < hp_before && g.death_drop.is_some() {
+            audio.play("death");
+        }
+
+        // Звук кроків (кожні ~0.35с під час руху)
+        if g.moving {
+            step_timer += dt;
+            if step_timer > 0.35 {
+                step_timer = 0.0;
+                audio.play("step");
+            }
+        } else {
+            step_timer = 0.0;
+        }
 
         // ---------- сеть: отправка ----------
         send_t += dt;
