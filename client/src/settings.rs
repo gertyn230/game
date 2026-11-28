@@ -376,8 +376,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             language: Language::Ukrainian,
-            music_volume: 0.5,
-            sound_volume: 0.7,
+            music_volume: 0.8,
+            sound_volume: 1.0,
             music_enabled: true,
             sounds_enabled: true,
             keybindings: KeyBindings::default(),
