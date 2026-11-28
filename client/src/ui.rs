@@ -52,6 +52,8 @@ pub enum Cmd {
     AccountCodeSubmit,
     AccountPasteCode,
     AccountSwitchModeTab(u8),
+    AccountStartGame,
+    AccountCloseModal,
 }
 
 pub struct Btn {

@@ -36,6 +36,7 @@ use data::*;
 use game::*;
 use game_state::*;
 use i18n::*;
+use menu::{MenuAction, MenuState};
 use net::{Net, NetEvent};
 use settings::*;
 use ui::*;
@@ -167,6 +168,9 @@ async fn main() {
     // Завантажуємо фонове зображення меню ПЕРЕД показом
     game_state.menu.load_background().await;
 
+    // Перевірити оновлення одразу в фоні
+    game_state.check_updates_once();
+
     // Чекаємо один кадр щоб текстура точно завантажилась
     next_frame().await;
 
@@ -175,7 +179,7 @@ async fn main() {
         let progress = (i as f32 / 20.0) * 0.3;
         let texts = get_texts(&settings.language);
         game_state.update_loading(progress, texts.loading_assets);
-        game_state.update(&font, &mut settings);
+        game_state.update(&font, &mut settings, None, 0);
         next_frame().await;
     }
 
@@ -191,7 +195,7 @@ async fn main() {
         let progress = 0.3 + ((i - 20) as f32 / 20.0) * 0.4;
         let texts = get_texts(&settings.language);
         game_state.update_loading(progress, texts.loading_world);
-        game_state.update(&font, &mut settings);
+        game_state.update(&font, &mut settings, None, 0);
         next_frame().await;
     }
 
@@ -210,7 +214,7 @@ async fn main() {
         let progress = 0.7 + ((i - 40) as f32 / 10.0) * 0.3;
         let texts = get_texts(&settings.language);
         game_state.update_loading(progress, texts.connecting);
-        game_state.update(&font, &mut settings);
+        game_state.update(&font, &mut settings, None, 0);
         next_frame().await;
     }
 
@@ -221,10 +225,37 @@ async fn main() {
         g.apply_save(s, get_time());
     }
 
-    game_state.finish_loading();
+    // Перевірка оновлень на екрані завантаження
+    let mut check_frames = 0;
+    loop {
+        let texts = get_texts(&settings.language);
+        let update_state = game_state.updater.get_state();
+        match update_state {
+            crate::updater::UpdateState::Checking => {
+                check_frames += 1;
+                game_state.update_loading(0.95, texts.checking_updates);
+                game_state.menu.draw_loading(&font, texts);
+                next_frame().await;
+                if check_frames > 90 {
+                    break;
+                }
+            }
+            crate::updater::UpdateState::Available(_)
+            | crate::updater::UpdateState::Downloading(_)
+            | crate::updater::UpdateState::Installing
+            | crate::updater::UpdateState::Failed(_) => {
+                game_state.update_loading(1.0, texts.update_available);
+                game_state.menu.draw_loading(&font, texts);
+                game_state.draw_update_window(&font, texts);
+                next_frame().await;
+            }
+            crate::updater::UpdateState::Idle => {
+                break;
+            }
+        }
+    }
 
-    // Перевірити оновлення один раз при старті
-    game_state.check_updates_once();
+    game_state.finish_loading();
 
     // Первый запуск: спрашиваем имя экранной клавиатурой.
     let mut name_edit: Option<String> = if env_name.is_none() && saved.as_ref().is_none_or(|s| s.name.is_empty()) { Some(name.clone()) } else { None };
@@ -259,6 +290,7 @@ async fn main() {
         acc_ui.password = creds.password;
         acc_ui.username = creds.username;
     }
+    let mut main_menu_account_open = false;
 
     loop {
         let dt = get_frame_time().min(0.05);
@@ -297,24 +329,7 @@ async fn main() {
         let mut out: Vec<ClientMsg> = vec![];
         let mut cmds: Vec<Cmd> = vec![];
 
-        // Перевірка стану меню
-        if !game_state.in_game {
-            game_state.update(&font, &mut settings);
-            if game_state.should_quit {
-                save::store(&snapshot(&g, now, &name, &posted));
-                break;
-            }
-            next_frame().await;
-            continue;
-        }
-
-        // Обов'язкова авторизація перед грою
-        if acc_ui.active.is_none() {
-            ui.menu = true;
-            ui.tab = 5;
-        }
-
-        // ---------- сеть ----------
+        // ---------- мережа (пакети обробляються завжди, зокрема для входу в головному меню) ----------
         while let Ok(ev) = net.in_rx.try_recv() {
             match ev {
                 NetEvent::Connected => {
@@ -454,6 +469,145 @@ async fn main() {
                     }
                 },
             }
+        }
+
+        // Перевірка стану меню (Головне меню / Налаштування перед стартом гри)
+        if !game_state.in_game {
+            let account_user = acc_ui.active.as_ref().map(|a| a.username.as_str());
+            let action = game_state.update(&font, &mut settings, account_user, g.gold);
+            if let Some(act) = action {
+                match act {
+                    MenuAction::Play | MenuAction::Continue | MenuAction::NewGame => {
+                        if acc_ui.active.is_some() {
+                            game_state.in_game = true;
+                            game_state.menu.state = MenuState::InGame;
+                            ui.menu = false;
+                            main_menu_account_open = false;
+                        } else {
+                            main_menu_account_open = true;
+                            acc_ui.status = Some(texts.account_login_prompt.to_string());
+                        }
+                    }
+                    MenuAction::OpenAccount => {
+                        main_menu_account_open = true;
+                    }
+                    MenuAction::LogoutAccount => {
+                        acc_ui.active = None;
+                        acc_ui.password.clear();
+                        acc_ui.new_password.clear();
+                        acc_ui.mode = 0;
+                        save::clear_account_creds();
+                        acc_ui.status = Some(texts.not_logged_in.to_string());
+                    }
+                    MenuAction::OpenWebsite => {
+                        #[cfg(target_os = "windows")]
+                        {
+                            let _ = std::process::Command::new("rundll32")
+                                .args(["url.dll,FileProtocolHandler", "https://pixel-village.online"])
+                                .spawn();
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let _ = std::process::Command::new("xdg-open")
+                                .arg("https://pixel-village.online")
+                                .spawn();
+                        }
+                    }
+                    MenuAction::Quit => {
+                        if acc_ui.active.is_some() {
+                            net.send(ClientMsg::SaveAccount {
+                                gold: g.gold,
+                                score: g.score(),
+                                fish: g.caught,
+                                big_fish: g.biggest,
+                                inventory: g.inv.to_vec(),
+                                tools: g.tools.to_vec(),
+                                houses: g.houses,
+                                x: g.x,
+                                y: g.y,
+                            });
+                        }
+                        save::store(&snapshot(&g, now, &name, &posted));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+
+            if game_state.should_quit {
+                if acc_ui.active.is_some() {
+                    net.send(ClientMsg::SaveAccount {
+                        gold: g.gold,
+                        score: g.score(),
+                        fish: g.caught,
+                        big_fish: g.biggest,
+                        inventory: g.inv.to_vec(),
+                        tools: g.tools.to_vec(),
+                        houses: g.houses,
+                        x: g.x,
+                        y: g.y,
+                    });
+                }
+                save::store(&snapshot(&g, now, &name, &posted));
+                break;
+            }
+
+            if main_menu_account_open {
+                // Затемнений фон для модального вікна акаунту
+                draw_rectangle(0.0, 0.0, sw, sh, ha(0x000000, 0.78));
+
+                // Обробка кліків по кнопках форми акаунту
+                for (_id, ph, pos) in pointers() {
+                    if ph == Ph::Start {
+                        if let Some(c) = ui.hit(pos) {
+                            cmds.push(c);
+                        }
+                    }
+                }
+
+                // Введення тексту в поля акаунту
+                handle_account_typing(&mut acc_ui, &mut cmds);
+
+                // Виконання команд акаунту
+                for c in cmds.drain(..) {
+                    if let Some(start_game) = handle_account_cmd(c, &mut acc_ui, &net, &mut g, now) {
+                        if start_game {
+                            if acc_ui.active.is_some() {
+                                game_state.in_game = true;
+                                game_state.menu.state = MenuState::InGame;
+                                ui.menu = false;
+                                main_menu_account_open = false;
+                            }
+                        } else {
+                            main_menu_account_open = false;
+                        }
+                    }
+                }
+
+                // Малювання модальної картки акаунту
+                ui.begin();
+                let modal_closed = draw_account_card(
+                    &mut ui,
+                    &font,
+                    &acc_ui,
+                    g.gold,
+                    g.score(),
+                    g.caught,
+                    g.biggest,
+                    g.houses,
+                    Rect::new(0.0, 0.0, sw, sh),
+                    fs,
+                    pad,
+                    now,
+                    true,
+                );
+                if modal_closed || is_key_pressed(KeyCode::Escape) {
+                    main_menu_account_open = false;
+                }
+            }
+
+            next_frame().await;
+            continue;
         }
 
         // ---------- ввод ----------
@@ -837,21 +991,28 @@ async fn main() {
                     audio.play("craft");
                 }
                 Cmd::Close => {
-                    if acc_ui.active.is_none() {
-                        acc_ui.status = Some("⚠️ Для гри потрібна обов'язкова авторизація!".to_string());
-                        ui.menu = true;
-                        ui.tab = 5;
-                    } else {
-                        ui.menu = false;
-                        ui.rebinding = None;
-                    }
+                    ui.menu = false;
+                    ui.rebinding = None;
                 }
                 Cmd::Quit => {
-                    // Зберігаємо гру перед виходом
+                    // Зберігаємо гру та повертаємося в головне меню
+                    if acc_ui.active.is_some() {
+                        net.send(ClientMsg::SaveAccount {
+                            gold: g.gold,
+                            score: g.score(),
+                            fish: g.caught,
+                            big_fish: g.biggest,
+                            inventory: g.inv.to_vec(),
+                            tools: g.tools.to_vec(),
+                            houses: g.houses,
+                            x: g.x,
+                            y: g.y,
+                        });
+                    }
                     save::store(&snapshot(&g, now, &name, &posted));
                     save_settings(&settings);
-                    // Виходимо з гри
-                    std::process::exit(0);
+                    game_state.show_menu();
+                    ui.menu = false;
                 }
                 Cmd::ChangeLanguage => {
                     settings.language = settings.language.next();
@@ -1095,6 +1256,9 @@ async fn main() {
                         acc_ui.status = Some("Прогрес надіслано в хмару!".to_string());
                         g.say("Прогрес збережено в хмару!", now);
                     }
+                }
+                Cmd::AccountStartGame | Cmd::AccountCloseModal => {
+                    // Ці команди обробляються тільки в головному меню
                 }
             }
         }
@@ -1447,10 +1611,23 @@ async fn main() {
                     && t.position.y >= disconnect_btn_y && t.position.y <= disconnect_btn_y + disconnect_btn_height);
 
             if disconnect_clicked {
-                // Відкриваємо меню налаштувань
-                // TODO #76: Should actually disconnect from server
-                ui.menu = true;
-                ui.tab = 4;
+                // Зберігаємо та повертаємося в головне меню
+                if acc_ui.active.is_some() {
+                    net.send(ClientMsg::SaveAccount {
+                        gold: g.gold,
+                        score: g.score(),
+                        fish: g.caught,
+                        big_fish: g.biggest,
+                        inventory: g.inv.to_vec(),
+                        tools: g.tools.to_vec(),
+                        houses: g.houses,
+                        x: g.x,
+                        y: g.y,
+                    });
+                }
+                save::store(&snapshot(&g, now, &name, &posted));
+                game_state.show_menu();
+                ui.menu = false;
             }
         }
 
@@ -1584,11 +1761,525 @@ async fn main() {
             }
         }
 
-        // Показати вікно оновлення (якщо є)
-        game_state.draw_update_window(&font, texts);
-
         next_frame().await;
     }
+}
+
+/// Обробка введення тексту в поля акаунту (Email, Пароль, Нікнейм, Код)
+fn handle_account_typing(acc_ui: &mut AccountUiState, cmds: &mut Vec<Cmd>) {
+    if acc_ui.active.is_some() {
+        // Авторизований — тільки зміна пароля (mode == 2)
+        if acc_ui.mode == 2 {
+            if acc_ui.active_field != 1 && acc_ui.active_field != 3 {
+                acc_ui.active_field = 1;
+            }
+            let ctrl_down = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+            if ctrl_down && is_key_pressed(KeyCode::V) {
+                if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+                    let clean = text.trim();
+                    match acc_ui.active_field {
+                        1 => { for c in clean.chars() { if !c.is_control() && acc_ui.password.chars().count() < 32 { acc_ui.password.push(c); } } }
+                        3 => { for c in clean.chars() { if !c.is_control() && acc_ui.new_password.chars().count() < 32 { acc_ui.new_password.push(c); } } }
+                        _ => {}
+                    }
+                }
+            }
+            while let Some(c) = get_char_pressed() {
+                if !c.is_control() && !ctrl_down {
+                    match acc_ui.active_field {
+                        1 => if acc_ui.password.chars().count() < 32 { acc_ui.password.push(c); },
+                        3 => if acc_ui.new_password.chars().count() < 32 { acc_ui.new_password.push(c); },
+                        _ => {}
+                    }
+                }
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                match acc_ui.active_field {
+                    1 => { acc_ui.password.pop(); },
+                    3 => { acc_ui.new_password.pop(); },
+                    _ => {}
+                }
+            }
+            if is_key_pressed(KeyCode::Tab) {
+                acc_ui.active_field = if acc_ui.active_field == 1 { 3 } else { 1 };
+            }
+            if is_key_pressed(KeyCode::Enter) {
+                cmds.push(Cmd::AccountChangePassword);
+            }
+        }
+        return;
+    }
+
+    // НЕ авторизований — поля входу / реєстрації / коду
+    match acc_ui.mode {
+        0 => if acc_ui.active_field != 0 && acc_ui.active_field != 1 { acc_ui.active_field = 0; },
+        1 => if acc_ui.active_field != 0 && acc_ui.active_field != 1 && acc_ui.active_field != 2 { acc_ui.active_field = 2; },
+        3 => acc_ui.active_field = 4,
+        _ => {}
+    }
+    let ctrl_down = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+    if ctrl_down && is_key_pressed(KeyCode::V) {
+        if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+            let clean = text.trim();
+            match acc_ui.active_field {
+                0 => { for c in clean.chars() { if !c.is_control() && acc_ui.email.chars().count() < 64 { acc_ui.email.push(c); } } }
+                1 => { for c in clean.chars() { if !c.is_control() && acc_ui.password.chars().count() < 32 { acc_ui.password.push(c); } } }
+                2 => { for c in clean.chars() { if !c.is_control() && acc_ui.username.chars().count() < 20 { acc_ui.username.push(c); } } }
+                3 => { for c in clean.chars() { if !c.is_control() && acc_ui.new_password.chars().count() < 32 { acc_ui.new_password.push(c); } } }
+                4 => {
+                    acc_ui.code.clear();
+                    for c in clean.chars() {
+                        if acc_ui.code.chars().count() < 8 && (c.is_ascii_digit() || c.is_alphabetic()) {
+                            for uc in c.to_uppercase() { acc_ui.code.push(uc); }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    while let Some(c) = get_char_pressed() {
+        if !c.is_control() && !ctrl_down {
+            match acc_ui.active_field {
+                0 => if acc_ui.email.chars().count() < 64 { acc_ui.email.push(c); },
+                1 => if acc_ui.password.chars().count() < 32 { acc_ui.password.push(c); },
+                2 => if acc_ui.username.chars().count() < 20 { acc_ui.username.push(c); },
+                4 => if acc_ui.code.chars().count() < 8 && (c.is_ascii_digit() || c.is_alphabetic()) {
+                    for uc in c.to_uppercase() { acc_ui.code.push(uc); }
+                },
+                _ => {}
+            }
+        }
+    }
+    if is_key_pressed(KeyCode::Backspace) {
+        match acc_ui.active_field {
+            0 => { acc_ui.email.pop(); },
+            1 => { acc_ui.password.pop(); },
+            2 => { acc_ui.username.pop(); },
+            4 => { acc_ui.code.pop(); },
+            _ => {}
+        }
+    }
+    if is_key_pressed(KeyCode::Tab) {
+        match acc_ui.mode {
+            0 => acc_ui.active_field = if acc_ui.active_field == 0 { 1 } else { 0 },
+            1 => acc_ui.active_field = match acc_ui.active_field { 2 => 0, 0 => 1, _ => 2 },
+            3 => acc_ui.active_field = 4,
+            _ => {}
+        }
+    }
+    if is_key_pressed(KeyCode::Enter) {
+        if acc_ui.mode == 3 {
+            cmds.push(Cmd::AccountCodeSubmit);
+        } else {
+            cmds.push(Cmd::AccountSubmit);
+        }
+    }
+}
+
+/// Обробити одну Cmd акаунту. Повертає Some(true) = «старт гри», Some(false) = «закрити модал», None = нічого.
+fn handle_account_cmd(c: Cmd, acc_ui: &mut AccountUiState, net: &Net, g: &mut Game, now: f64) -> Option<bool> {
+    match c {
+        Cmd::AccountField(f) => { acc_ui.active_field = f; None }
+        Cmd::AccountSwitchModeTab(m) => {
+            acc_ui.mode = m;
+            acc_ui.active_field = match m { 0 => 0, 1 => 2, 3 => 4, _ => 0 };
+            acc_ui.status = None;
+            None
+        }
+        Cmd::AccountGoogleLogin => {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = std::process::Command::new("rundll32")
+                    .args(["url.dll,FileProtocolHandler", "https://pixel-village.online/cabinet"])
+                    .spawn();
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = std::process::Command::new("xdg-open")
+                    .arg("https://pixel-village.online/cabinet")
+                    .spawn();
+            }
+            acc_ui.mode = 3;
+            acc_ui.active_field = 4;
+            acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
+            None
+        }
+        Cmd::AccountCodeSubmit => {
+            let clean_code = acc_ui.code.trim().to_string();
+            if clean_code.is_empty() {
+                acc_ui.status = Some("Помилка: Введіть 6-значний код з кабінету".to_string());
+            } else {
+                acc_ui.status = Some("Перевірка коду...".to_string());
+                net.send(ClientMsg::CodeLogin {
+                    code: clean_code,
+                    device_info: Some(DeviceInfo::detect()),
+                });
+            }
+            None
+        }
+        Cmd::AccountPasteCode => {
+            if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+                let clean = text.trim();
+                acc_ui.code.clear();
+                for c in clean.chars() {
+                    if acc_ui.code.chars().count() < 8 && (c.is_ascii_digit() || c.is_alphabetic()) {
+                        for uc in c.to_uppercase() { acc_ui.code.push(uc); }
+                    }
+                }
+                if acc_ui.code.is_empty() {
+                    acc_ui.status = Some("Буфер обміну порожній або не містить коду".to_string());
+                } else {
+                    acc_ui.status = Some(format!("Вставлено код: {}", acc_ui.code));
+                }
+            } else {
+                acc_ui.status = Some("Не вдалося отримати текст з буфера".to_string());
+            }
+            None
+        }
+        Cmd::AccountSubmit => {
+            if acc_ui.mode == 0 {
+                if acc_ui.email.trim().is_empty() || acc_ui.password.is_empty() {
+                    acc_ui.status = Some("Помилка: Заповніть пошту та пароль".to_string());
+                } else {
+                    acc_ui.status = Some("Авторизація...".to_string());
+                    net.send(ClientMsg::Login {
+                        email: acc_ui.email.trim().to_string(),
+                        password: acc_ui.password.clone(),
+                        device_info: Some(DeviceInfo::detect()),
+                    });
+                }
+            } else {
+                if acc_ui.email.trim().is_empty() || acc_ui.password.is_empty() || acc_ui.username.trim().is_empty() {
+                    acc_ui.status = Some("Помилка: Заповніть всі поля".to_string());
+                } else if acc_ui.password.len() < 6 {
+                    acc_ui.status = Some("Помилка: Пароль має містити щонайменше 6 символів".to_string());
+                } else {
+                    acc_ui.status = Some("Реєстрація акаунту...".to_string());
+                    net.send(ClientMsg::Register {
+                        email: acc_ui.email.trim().to_string(),
+                        username: acc_ui.username.trim().to_string(),
+                        password: acc_ui.password.clone(),
+                        device_info: Some(DeviceInfo::detect()),
+                    });
+                }
+            }
+            None
+        }
+        Cmd::AccountLogout => {
+            acc_ui.active = None;
+            acc_ui.password.clear();
+            acc_ui.new_password.clear();
+            acc_ui.mode = 0;
+            save::clear_account_creds();
+            acc_ui.status = Some("Ви вийшли з акаунту".to_string());
+            g.say("Ви вийшли з акаунту", now);
+            None
+        }
+        Cmd::AccountChangePassword => {
+            if acc_ui.mode == 2 {
+                if acc_ui.password.is_empty() || acc_ui.new_password.is_empty() {
+                    acc_ui.status = Some("Помилка: Заповніть старий і новий пароль".to_string());
+                } else if acc_ui.new_password.len() < 6 {
+                    acc_ui.status = Some("Помилка: Новий пароль має містити щонайменше 6 символів".to_string());
+                } else {
+                    acc_ui.status = Some("Зміна пароля...".to_string());
+                    net.send(ClientMsg::ChangePassword {
+                        old_password: acc_ui.password.clone(),
+                        new_password: acc_ui.new_password.clone(),
+                    });
+                }
+            } else {
+                acc_ui.mode = 2;
+                acc_ui.active_field = 1;
+                acc_ui.new_password.clear();
+                acc_ui.status = None;
+            }
+            None
+        }
+        Cmd::AccountSaveCloud => {
+            if acc_ui.active.is_some() {
+                net.send(ClientMsg::SaveAccount {
+                    gold: g.gold,
+                    score: g.score(),
+                    fish: g.caught,
+                    big_fish: g.biggest,
+                    inventory: g.inv.to_vec(),
+                    tools: g.tools.to_vec(),
+                    houses: g.houses,
+                    x: g.x,
+                    y: g.y,
+                });
+                acc_ui.status = Some("Прогрес надіслано в хмару!".to_string());
+                g.say("Прогрес збережено в хмару!", now);
+            }
+            None
+        }
+        Cmd::AccountStartGame => {
+            if acc_ui.active.is_some() {
+                Some(true)
+            } else {
+                acc_ui.status = Some("⚠️ Спочатку увійдіть в акаунт!".to_string());
+                None
+            }
+        }
+        Cmd::AccountCloseModal => Some(false),
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_account_card(
+    ui: &mut Ui,
+    font: &Font,
+    acc_ui: &AccountUiState,
+    gold: u32,
+    score: u32,
+    fish: u32,
+    big_fish: f32,
+    houses: u32,
+    body: Rect,
+    fs: f32,
+    pad: f32,
+    now: f64,
+    show_close: bool,
+) -> bool {
+    let mut close_clicked = false;
+    let mut y = body.y + pad;
+    if let Some(acc) = &acc_ui.active {
+        // Гравець авторизований
+        let card_w = (body.w - pad * 2.0).min(fs * 28.0);
+        let card_x = body.x + (body.w - card_w) / 2.0;
+        let card_h = (body.h - pad * 2.0).min(fs * 23.0);
+        draw_rectangle(card_x, y, card_w, card_h, ha(0x181a17, 0.95));
+        draw_rectangle_lines(card_x, y, card_w, card_h, 2.0, hx(0x3e5235));
+
+        // Шапка акаунту
+        draw_rectangle(card_x, y, card_w, fs * 2.6, ha(0x233120, 0.9));
+        text(font, "ОБЛІКОВИЙ ЗАПИС ГРАВЦЯ", card_x + pad, y + fs * 1.7, fs * 1.1, hx(0x73d16b));
+        if show_close {
+            let close_w = fs * 2.2;
+            let close_rect = Rect::new(card_x + card_w - close_w - pad * 0.5, y + pad * 0.4, close_w, fs * 1.8);
+            let (mx, my) = mouse_position();
+            let hovered = mx >= close_rect.x && mx <= close_rect.x + close_rect.w && my >= close_rect.y && my <= close_rect.y + close_rect.h;
+            draw_rectangle(close_rect.x, close_rect.y, close_rect.w, close_rect.h, ha(if hovered { 0xd94f4f } else { 0x3e2525 }, 0.85));
+            text(font, "✕", close_rect.x + close_w * 0.32, close_rect.y + fs * 1.3, fs * 0.9, WHITE);
+            if (hovered && is_mouse_button_pressed(MouseButton::Left))
+                || touches().iter().any(|t| (t.phase == TouchPhase::Started || t.phase == TouchPhase::Ended)
+                    && t.position.x >= close_rect.x && t.position.x <= close_rect.x + close_rect.w
+                    && t.position.y >= close_rect.y && t.position.y <= close_rect.y + close_rect.h) {
+                close_clicked = true;
+            }
+        }
+        y += fs * 3.4;
+
+        text(font, &format!("Нікнейм: {}", acc.username), card_x + pad, y, fs * 1.05, WHITE);
+        y += fs * 1.6;
+        text(font, &format!("Електронна пошта: {}", acc.email), card_x + pad, y, fs * 0.9, hx(0xa1b2c4));
+        y += fs * 1.8;
+
+        // Статус синхронізації
+        draw_rectangle(card_x + pad, y, card_w - pad * 2.0, fs * 2.0, ha(0x122416, 0.85));
+        draw_rectangle_lines(card_x + pad, y, card_w - pad * 2.0, fs * 2.0, 1.0, hx(0x27ae60));
+        text(font, "Синхронізація активна (хмарний сервер)", card_x + pad * 1.5, y + fs * 1.35, fs * 0.8, hx(0x2ecc71));
+        y += fs * 2.8;
+
+        // Статистика
+        text(font, "Збережений хмарний прогрес:", card_x + pad, y, fs * 0.95, hx(0xf1c40f));
+        y += fs * 1.5;
+        text(font, &format!("Золото: {}   |   Очки: {}", gold, score), card_x + pad * 1.5, y, fs * 0.85, WHITE);
+        y += fs * 1.4;
+        text(font, &format!("Риба: {} (макс. {:.2} кг)   |   Будинки: {}", fish, big_fish, houses), card_x + pad * 1.5, y, fs * 0.85, WHITE);
+        y += fs * 2.2;
+
+        if let Some(msg) = &acc_ui.status {
+            text(font, msg, card_x + pad, y, fs * 0.85, hx(0x5dade2));
+            y += fs * 1.8;
+        }
+
+        // Кнопки дій
+        let btn_w = (card_w - pad * 4.0) / 3.0;
+        let btn_h = fs * 2.2;
+        ui.button(font, Rect::new(card_x + pad, y, btn_w, btn_h), "У хмару", Cmd::AccountSaveCloud, true, 0x27ae60, fs * 0.85);
+        let cp_label = if acc_ui.mode == 2 { "Скасувати" } else { "Зміна пароля" };
+        ui.button(font, Rect::new(card_x + pad * 2.0 + btn_w, y, btn_w, btn_h), cp_label, Cmd::AccountChangePassword, true, 0x2980b9, fs * 0.85);
+        ui.button(font, Rect::new(card_x + pad * 3.0 + btn_w * 2.0, y, btn_w, btn_h), "Вийти", Cmd::AccountLogout, true, 0xc0392b, fs * 0.85);
+
+        if acc_ui.mode == 2 {
+            y += btn_h + pad * 1.2;
+            let field_w = card_w - pad * 2.0;
+            let field_h = fs * 2.0;
+
+            // Старий пароль
+            let old_active = acc_ui.active_field == 1;
+            let cur_old = if old_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+            let old_rect = Rect::new(card_x + pad, y, field_w, field_h);
+            ui.hit_area(old_rect, Cmd::AccountField(1));
+            draw_rectangle(old_rect.x, old_rect.y, old_rect.w, old_rect.h, hx(if old_active { 0x18281d } else { 0x121411 }));
+            draw_rectangle_lines(old_rect.x, old_rect.y, old_rect.w, old_rect.h, if old_active { 2.0 } else { 1.5 }, hx(if old_active { 0x2ecc71 } else { 0x3e4a39 }));
+            if acc_ui.password.is_empty() && !old_active {
+                text(font, "Поточний пароль...", old_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+            } else {
+                let old_masked = "*".repeat(acc_ui.password.len());
+                text(font, &format!("{}{cur_old}", old_masked), old_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
+            }
+            y += field_h + pad * 0.8;
+
+            // Новий пароль
+            let new_active = acc_ui.active_field == 3;
+            let cur_new = if new_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+            let new_rect = Rect::new(card_x + pad, y, field_w, field_h);
+            ui.hit_area(new_rect, Cmd::AccountField(3));
+            draw_rectangle(new_rect.x, new_rect.y, new_rect.w, new_rect.h, hx(if new_active { 0x18281d } else { 0x121411 }));
+            draw_rectangle_lines(new_rect.x, new_rect.y, new_rect.w, new_rect.h, if new_active { 2.0 } else { 1.5 }, hx(if new_active { 0x2ecc71 } else { 0x3e4a39 }));
+            if acc_ui.new_password.is_empty() && !new_active {
+                text(font, "Новий пароль (мін. 6 симв.)...", new_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+            } else {
+                let new_masked = "*".repeat(acc_ui.new_password.len());
+                text(font, &format!("{}{cur_new}", new_masked), new_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
+            }
+            y += field_h + pad * 0.8;
+
+            ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), "Зберегти новий пароль", Cmd::AccountChangePassword, true, 0x27ae60, fs * 0.9);
+        }
+    } else {
+        // Гравець НЕ авторизований: Форма Входу / Реєстрації / Коду з сайту
+        let card_w = (body.w - pad * 2.0).min(fs * 28.0);
+        let card_x = body.x + (body.w - card_w) / 2.0;
+        let card_h = (body.h - pad * 2.0).min(fs * 28.0);
+        draw_rectangle(card_x, y, card_w, card_h, ha(0x181a17, 0.95));
+        draw_rectangle_lines(card_x, y, card_w, card_h, 2.0, hx(0x4a3a28));
+
+        if show_close {
+            let close_w = fs * 2.2;
+            let close_rect = Rect::new(card_x + card_w - close_w - pad * 0.5, y + pad * 0.4, close_w, fs * 1.8);
+            let (mx, my) = mouse_position();
+            let hovered = mx >= close_rect.x && mx <= close_rect.x + close_rect.w && my >= close_rect.y && my <= close_rect.y + close_rect.h;
+            draw_rectangle(close_rect.x, close_rect.y, close_rect.w, close_rect.h, ha(if hovered { 0xd94f4f } else { 0x3e2525 }, 0.85));
+            text(font, "✕", close_rect.x + close_w * 0.32, close_rect.y + fs * 1.3, fs * 0.9, WHITE);
+            if (hovered && is_mouse_button_pressed(MouseButton::Left))
+                || touches().iter().any(|t| (t.phase == TouchPhase::Started || t.phase == TouchPhase::Ended)
+                    && t.position.x >= close_rect.x && t.position.x <= close_rect.x + close_rect.w
+                    && t.position.y >= close_rect.y && t.position.y <= close_rect.y + close_rect.h) {
+                close_clicked = true;
+            }
+        }
+
+        let field_w = card_w - pad * 2.0;
+
+        // 1. Верхня кнопка швидкого відкриття кабінету / Google в браузері
+        ui.button(font, Rect::new(card_x + pad, y + pad, field_w, fs * 2.1), "Увійти через Google (через браузер)", Cmd::AccountGoogleLogin, true, 0x2563eb, fs * 0.85);
+        y += pad + fs * 2.1 + pad * 0.6;
+
+        // 2. Три акуратні вкладки: [ Вхід (Email) ] [ Реєстрація ] [ Код з сайту ]
+        let tab_gap = pad * 0.5;
+        let tab_w = (field_w - tab_gap * 2.0) / 3.0;
+        let tab_h = fs * 2.0;
+        ui.button(font, Rect::new(card_x + pad, y, tab_w, tab_h), "Вхід (Email)", Cmd::AccountSwitchModeTab(0), true, if acc_ui.mode == 0 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
+        ui.button(font, Rect::new(card_x + pad + tab_w + tab_gap, y, tab_w, tab_h), "Реєстрація", Cmd::AccountSwitchModeTab(1), true, if acc_ui.mode == 1 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
+        ui.button(font, Rect::new(card_x + pad + (tab_w + tab_gap) * 2.0, y, tab_w, tab_h), "Код з сайту", Cmd::AccountSwitchModeTab(3), true, if acc_ui.mode == 3 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
+        y += tab_h + pad * 0.8;
+
+        let field_h = fs * 2.0;
+
+        if acc_ui.mode == 3 {
+            // === ВКЛАДКА: ВХІД ЗА КОДОМ З САЙТУ ===
+            text(font, "Введіть 6-значний код з особистого кабінету:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.85));
+            y += fs * 1.0;
+
+            let code_active = acc_ui.active_field == 4;
+            let cur4 = if code_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+            
+            let paste_btn_w = fs * 7.5;
+            let code_field_w = field_w - paste_btn_w - pad * 0.5;
+            let code_rect = Rect::new(card_x + pad, y, code_field_w, field_h);
+            ui.hit_area(code_rect, Cmd::AccountField(4));
+            draw_rectangle(code_rect.x, code_rect.y, code_rect.w, code_rect.h, hx(if code_active { 0x18281d } else { 0x121411 }));
+            draw_rectangle_lines(code_rect.x, code_rect.y, code_rect.w, code_rect.h, if code_active { 2.0 } else { 1.5 }, hx(if code_active { 0x2ecc71 } else { 0x3e4a39 }));
+            if acc_ui.code.is_empty() && !code_active {
+                text(font, "Код...", code_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+            } else {
+                text(font, &format!("{}{cur4}", acc_ui.code), code_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.95, if code_active { hx(0x73d16b) } else { WHITE });
+            }
+
+            let paste_rect = Rect::new(card_x + pad + code_field_w + pad * 0.5, y, paste_btn_w, field_h);
+            ui.button(font, paste_rect, "Вставити", Cmd::AccountPasteCode, true, 0x2563eb, fs * 0.85);
+            y += field_h + pad * 0.8;
+
+            ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), "Увійти за кодом", Cmd::AccountCodeSubmit, true, 0x27ae60, fs * 0.9);
+            y += fs * 2.2 + pad * 0.8;
+
+        } else {
+            // === ВКЛАДКА: ВХІД / РЕЄСТРАЦІЯ ЗА EMAIL ===
+            if acc_ui.mode == 1 {
+                text(font, "Ігровий нікнейм:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
+                y += fs * 0.9;
+                let user_active = acc_ui.active_field == 2;
+                let cur2 = if user_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+                let user_rect = Rect::new(card_x + pad, y, field_w, field_h);
+                ui.hit_area(user_rect, Cmd::AccountField(2));
+                draw_rectangle(user_rect.x, user_rect.y, user_rect.w, user_rect.h, hx(if user_active { 0x18281d } else { 0x121411 }));
+                draw_rectangle_lines(user_rect.x, user_rect.y, user_rect.w, user_rect.h, if user_active { 2.0 } else { 1.5 }, hx(if user_active { 0x2ecc71 } else { 0x3e4a39 }));
+                if acc_ui.username.is_empty() && !user_active {
+                    text(font, "Нікнейм (2-20 символів)...", user_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+                } else {
+                    text(font, &format!("{}{cur2}", acc_ui.username), user_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
+                }
+                y += field_h + pad * 0.6;
+            }
+
+            // Електронна пошта
+            text(font, "Електронна пошта:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
+            y += fs * 0.9;
+            let email_active = acc_ui.active_field == 0;
+            let cur0 = if email_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+            let email_rect = Rect::new(card_x + pad, y, field_w, field_h);
+            ui.hit_area(email_rect, Cmd::AccountField(0));
+            draw_rectangle(email_rect.x, email_rect.y, email_rect.w, email_rect.h, hx(if email_active { 0x18281d } else { 0x121411 }));
+            draw_rectangle_lines(email_rect.x, email_rect.y, email_rect.w, email_rect.h, if email_active { 2.0 } else { 1.5 }, hx(if email_active { 0x2ecc71 } else { 0x3e4a39 }));
+            if acc_ui.email.is_empty() && !email_active {
+                text(font, "name@example.com", email_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+            } else {
+                text(font, &format!("{}{cur0}", acc_ui.email), email_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
+            }
+            y += field_h + pad * 0.6;
+
+            // Пароль
+            text(font, "Пароль:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
+            y += fs * 0.9;
+            let pass_active = acc_ui.active_field == 1;
+            let cur1 = if pass_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+            let pass_rect = Rect::new(card_x + pad, y, field_w, field_h);
+            ui.hit_area(pass_rect, Cmd::AccountField(1));
+            draw_rectangle(pass_rect.x, pass_rect.y, pass_rect.w, pass_rect.h, hx(if pass_active { 0x18281d } else { 0x121411 }));
+            draw_rectangle_lines(pass_rect.x, pass_rect.y, pass_rect.w, pass_rect.h, if pass_active { 2.0 } else { 1.5 }, hx(if pass_active { 0x2ecc71 } else { 0x3e4a39 }));
+            if acc_ui.password.is_empty() && !pass_active {
+                text(font, "Мінімум 6 символів...", pass_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
+            } else {
+                let masked = "*".repeat(acc_ui.password.len());
+                text(font, &format!("{}{cur1}", masked), pass_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
+            }
+            y += field_h + pad * 0.8;
+
+            // Кнопка відправки форми
+            let submit_label = if acc_ui.mode == 0 { "Увійти в гру" } else { "Створити акаунт і грати" };
+            ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), submit_label, Cmd::AccountSubmit, true, 0x27ae60, fs * 0.9);
+            y += fs * 2.2 + pad * 0.8;
+        }
+
+        // Статус / Повідомлення про помилку (з чітким відступом, жодних накладань!)
+        if let Some(msg) = &acc_ui.status {
+            let col = if msg.starts_with("Помилка") { 0xe74c3c } else { 0x2ecc71 };
+            text(font, msg, card_x + pad, y + fs * 0.7, fs * 0.8, hx(col));
+            y += fs * 1.5;
+        }
+
+        // Підказка внизу (без зламаних емодзі)
+        text(font, "Збереження золота, предметів та будинку на сервері.", card_x + pad, y + fs * 0.7, fs * 0.7, ha(0xffffff, 0.5));
+        y += fs * 0.9;
+        text(font, "Грайте з будь-якого пристрою під своїм акаунтом!", card_x + pad, y + fs * 0.7, fs * 0.7, ha(0xffffff, 0.4));
+    }
+    close_clicked
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2084,211 +2775,7 @@ fn draw_menu(
         }
         5 => {
             // === ВКЛАДКА АКАУНТУ (ACCOUNT TAB) ===
-            let mut y = body.y + pad;
-            if let Some(acc) = &acc_ui.active {
-                // Гравець авторизований
-                let card_w = (body.w - pad * 2.0).min(fs * 28.0);
-                let card_x = body.x + (body.w - card_w) / 2.0;
-                let card_h = (body.h - pad * 2.0).min(fs * 22.0);
-                draw_rectangle(card_x, y, card_w, card_h, ha(0x181a17, 0.95));
-                draw_rectangle_lines(card_x, y, card_w, card_h, 2.0, hx(0x3e5235));
-
-                // Шапка акаунту
-                draw_rectangle(card_x, y, card_w, fs * 2.6, ha(0x233120, 0.9));
-                text(font, "ОБЛІКОВИЙ ЗАПИС ГРАВЦЯ", card_x + pad, y + fs * 1.7, fs * 1.1, hx(0x73d16b));
-                y += fs * 3.4;
-
-                text(font, &format!("Нікнейм: {}", acc.username), card_x + pad, y, fs * 1.05, WHITE);
-                y += fs * 1.6;
-                text(font, &format!("Електронна пошта: {}", acc.email), card_x + pad, y, fs * 0.9, hx(0xa1b2c4));
-                y += fs * 1.8;
-
-                // Статус синхронізації
-                draw_rectangle(card_x + pad, y, card_w - pad * 2.0, fs * 2.0, ha(0x122416, 0.85));
-                draw_rectangle_lines(card_x + pad, y, card_w - pad * 2.0, fs * 2.0, 1.0, hx(0x27ae60));
-                text(font, "Синхронізація активна (хмарний сервер)", card_x + pad * 1.5, y + fs * 1.35, fs * 0.8, hx(0x2ecc71));
-                y += fs * 2.8;
-
-                // Статистика
-                text(font, "Збережений хмарний прогрес:", card_x + pad, y, fs * 0.95, hx(0xf1c40f));
-                y += fs * 1.5;
-                text(font, &format!("Золото: {}   |   Очки: {}", g.gold, g.score()), card_x + pad * 1.5, y, fs * 0.85, WHITE);
-                y += fs * 1.4;
-                text(font, &format!("Риба: {} (макс. {:.2} кг)   |   Будинки: {}", g.caught, g.biggest, g.houses), card_x + pad * 1.5, y, fs * 0.85, WHITE);
-                y += fs * 2.2;
-
-                if let Some(msg) = &acc_ui.status {
-                    text(font, msg, card_x + pad, y, fs * 0.85, hx(0x5dade2));
-                    y += fs * 1.8;
-                }
-
-                // Кнопки дій
-                let btn_w = (card_w - pad * 4.0) / 3.0;
-                let btn_h = fs * 2.2;
-                ui.button(font, Rect::new(card_x + pad, y, btn_w, btn_h), "У хмару", Cmd::AccountSaveCloud, true, 0x27ae60, fs * 0.85);
-                let cp_label = if acc_ui.mode == 2 { "Скасувати" } else { "Зміна пароля" };
-                ui.button(font, Rect::new(card_x + pad * 2.0 + btn_w, y, btn_w, btn_h), cp_label, Cmd::AccountChangePassword, true, 0x2980b9, fs * 0.85);
-                ui.button(font, Rect::new(card_x + pad * 3.0 + btn_w * 2.0, y, btn_w, btn_h), "Вийти", Cmd::AccountLogout, true, 0xc0392b, fs * 0.85);
-
-                if acc_ui.mode == 2 {
-                    y += btn_h + pad * 1.2;
-                    let field_w = card_w - pad * 2.0;
-                    let field_h = fs * 2.0;
-
-                    // Старий пароль
-                    let old_active = acc_ui.active_field == 1;
-                    let cur_old = if old_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                    let old_rect = Rect::new(card_x + pad, y, field_w, field_h);
-                    ui.hit_area(old_rect, Cmd::AccountField(1));
-                    draw_rectangle(old_rect.x, old_rect.y, old_rect.w, old_rect.h, hx(if old_active { 0x18281d } else { 0x121411 }));
-                    draw_rectangle_lines(old_rect.x, old_rect.y, old_rect.w, old_rect.h, if old_active { 2.0 } else { 1.5 }, hx(if old_active { 0x2ecc71 } else { 0x3e4a39 }));
-                    if acc_ui.password.is_empty() && !old_active {
-                        text(font, "Поточний пароль...", old_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                    } else {
-                        let old_masked = "*".repeat(acc_ui.password.len());
-                        text(font, &format!("{}{cur_old}", old_masked), old_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
-                    }
-                    y += field_h + pad * 0.8;
-
-                    // Новий пароль
-                    let new_active = acc_ui.active_field == 3;
-                    let cur_new = if new_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                    let new_rect = Rect::new(card_x + pad, y, field_w, field_h);
-                    ui.hit_area(new_rect, Cmd::AccountField(3));
-                    draw_rectangle(new_rect.x, new_rect.y, new_rect.w, new_rect.h, hx(if new_active { 0x18281d } else { 0x121411 }));
-                    draw_rectangle_lines(new_rect.x, new_rect.y, new_rect.w, new_rect.h, if new_active { 2.0 } else { 1.5 }, hx(if new_active { 0x2ecc71 } else { 0x3e4a39 }));
-                    if acc_ui.new_password.is_empty() && !new_active {
-                        text(font, "Новий пароль (мін. 6 симв.)...", new_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                    } else {
-                        let new_masked = "*".repeat(acc_ui.new_password.len());
-                        text(font, &format!("{}{cur_new}", new_masked), new_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
-                    }
-                    y += field_h + pad * 0.8;
-
-                    ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), "Зберегти новий пароль", Cmd::AccountChangePassword, true, 0x27ae60, fs * 0.9);
-                }
-            } else {
-                // Гравець НЕ авторизований: Форма Входу / Реєстрації / Коду з сайту
-                let card_w = (body.w - pad * 2.0).min(fs * 28.0);
-                let card_x = body.x + (body.w - card_w) / 2.0;
-                let card_h = (body.h - pad * 2.0).min(fs * 27.0);
-                draw_rectangle(card_x, y, card_w, card_h, ha(0x181a17, 0.95));
-                draw_rectangle_lines(card_x, y, card_w, card_h, 2.0, hx(0x4a3a28));
-
-                let field_w = card_w - pad * 2.0;
-
-                // 1. Верхня кнопка швидкого відкриття кабінету / Google в браузері
-                ui.button(font, Rect::new(card_x + pad, y + pad, field_w, fs * 2.1), "Увійти через Google (через браузер)", Cmd::AccountGoogleLogin, true, 0x2563eb, fs * 0.85);
-                y += pad + fs * 2.1 + pad * 0.6;
-
-                // 2. Три акуратні вкладки: [ Вхід (Email) ] [ Реєстрація ] [ Код з сайту ]
-                let tab_gap = pad * 0.5;
-                let tab_w = (field_w - tab_gap * 2.0) / 3.0;
-                let tab_h = fs * 2.0;
-                ui.button(font, Rect::new(card_x + pad, y, tab_w, tab_h), "Вхід (Email)", Cmd::AccountSwitchModeTab(0), true, if acc_ui.mode == 0 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
-                ui.button(font, Rect::new(card_x + pad + tab_w + tab_gap, y, tab_w, tab_h), "Реєстрація", Cmd::AccountSwitchModeTab(1), true, if acc_ui.mode == 1 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
-                ui.button(font, Rect::new(card_x + pad + (tab_w + tab_gap) * 2.0, y, tab_w, tab_h), "Код з сайту", Cmd::AccountSwitchModeTab(3), true, if acc_ui.mode == 3 { 0x27ae60 } else { 0x2c3328 }, fs * 0.78);
-                y += tab_h + pad * 0.8;
-
-                let field_h = fs * 2.0;
-
-                if acc_ui.mode == 3 {
-                    // === ВКЛАДКА: ВХІД ЗА КОДОМ З САЙТУ ===
-                    text(font, "Введіть 6-значний код з особистого кабінету:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.85));
-                    y += fs * 1.0;
-
-                    let code_active = acc_ui.active_field == 4;
-                    let cur4 = if code_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                    
-                    let paste_btn_w = fs * 7.5;
-                    let code_field_w = field_w - paste_btn_w - pad * 0.5;
-                    let code_rect = Rect::new(card_x + pad, y, code_field_w, field_h);
-                    ui.hit_area(code_rect, Cmd::AccountField(4));
-                    draw_rectangle(code_rect.x, code_rect.y, code_rect.w, code_rect.h, hx(if code_active { 0x18281d } else { 0x121411 }));
-                    draw_rectangle_lines(code_rect.x, code_rect.y, code_rect.w, code_rect.h, if code_active { 2.0 } else { 1.5 }, hx(if code_active { 0x2ecc71 } else { 0x3e4a39 }));
-                    if acc_ui.code.is_empty() && !code_active {
-                        text(font, "Код...", code_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                    } else {
-                        text(font, &format!("{}{cur4}", acc_ui.code), code_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.95, if code_active { hx(0x73d16b) } else { WHITE });
-                    }
-
-                    let paste_rect = Rect::new(card_x + pad + code_field_w + pad * 0.5, y, paste_btn_w, field_h);
-                    ui.button(font, paste_rect, "Вставити", Cmd::AccountPasteCode, true, 0x2563eb, fs * 0.85);
-                    y += field_h + pad * 0.8;
-
-                    ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), "Увійти за кодом", Cmd::AccountCodeSubmit, true, 0x27ae60, fs * 0.9);
-                    y += fs * 2.2 + pad * 0.8;
-
-                } else {
-                    // === ВКЛАДКА: ВХІД / РЕЄСТРАЦІЯ ЗА EMAIL ===
-                    if acc_ui.mode == 1 {
-                        text(font, "Ігровий нікнейм:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
-                        y += fs * 0.9;
-                        let user_active = acc_ui.active_field == 2;
-                        let cur2 = if user_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                        let user_rect = Rect::new(card_x + pad, y, field_w, field_h);
-                        ui.hit_area(user_rect, Cmd::AccountField(2));
-                        draw_rectangle(user_rect.x, user_rect.y, user_rect.w, user_rect.h, hx(if user_active { 0x18281d } else { 0x121411 }));
-                        draw_rectangle_lines(user_rect.x, user_rect.y, user_rect.w, user_rect.h, if user_active { 2.0 } else { 1.5 }, hx(if user_active { 0x2ecc71 } else { 0x3e4a39 }));
-                        if acc_ui.username.is_empty() && !user_active {
-                            text(font, "Нікнейм (2-20 символів)...", user_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                        } else {
-                            text(font, &format!("{}{cur2}", acc_ui.username), user_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
-                        }
-                        y += field_h + pad * 0.6;
-                    }
-
-                    // Електронна пошта
-                    text(font, "Електронна пошта:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
-                    y += fs * 0.9;
-                    let email_active = acc_ui.active_field == 0;
-                    let cur0 = if email_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                    let email_rect = Rect::new(card_x + pad, y, field_w, field_h);
-                    ui.hit_area(email_rect, Cmd::AccountField(0));
-                    draw_rectangle(email_rect.x, email_rect.y, email_rect.w, email_rect.h, hx(if email_active { 0x18281d } else { 0x121411 }));
-                    draw_rectangle_lines(email_rect.x, email_rect.y, email_rect.w, email_rect.h, if email_active { 2.0 } else { 1.5 }, hx(if email_active { 0x2ecc71 } else { 0x3e4a39 }));
-                    if acc_ui.email.is_empty() && !email_active {
-                        text(font, "name@example.com", email_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                    } else {
-                        text(font, &format!("{}{cur0}", acc_ui.email), email_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
-                    }
-                    y += field_h + pad * 0.6;
-
-                    // Пароль
-                    text(font, "Пароль:", card_x + pad, y + fs * 0.7, fs * 0.75, ha(0xffffff, 0.8));
-                    y += fs * 0.9;
-                    let pass_active = acc_ui.active_field == 1;
-                    let cur1 = if pass_active && (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
-                    let pass_rect = Rect::new(card_x + pad, y, field_w, field_h);
-                    ui.hit_area(pass_rect, Cmd::AccountField(1));
-                    draw_rectangle(pass_rect.x, pass_rect.y, pass_rect.w, pass_rect.h, hx(if pass_active { 0x18281d } else { 0x121411 }));
-                    draw_rectangle_lines(pass_rect.x, pass_rect.y, pass_rect.w, pass_rect.h, if pass_active { 2.0 } else { 1.5 }, hx(if pass_active { 0x2ecc71 } else { 0x3e4a39 }));
-                    if acc_ui.password.is_empty() && !pass_active {
-                        text(font, "Мінімум 6 символів...", pass_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, ha(0xffffff, 0.4));
-                    } else {
-                        let masked = "*".repeat(acc_ui.password.len());
-                        text(font, &format!("{}{cur1}", masked), pass_rect.x + pad * 1.2, y + fs * 1.35, fs * 0.85, WHITE);
-                    }
-                    y += field_h + pad * 0.8;
-
-                    // Кнопка відправки форми
-                    let submit_label = if acc_ui.mode == 0 { "Увійти в гру" } else { "Створити акаунт і грати" };
-                    ui.button(font, Rect::new(card_x + pad, y, field_w, fs * 2.2), submit_label, Cmd::AccountSubmit, true, 0x27ae60, fs * 0.9);
-                    y += fs * 2.2 + pad * 0.8;
-                }
-
-                // Статус / Повідомлення про помилку (з чітким відступом, жодних накладань!)
-                if let Some(msg) = &acc_ui.status {
-                    let col = if msg.starts_with("Помилка") { 0xe74c3c } else { 0x2ecc71 };
-                    text(font, msg, card_x + pad, y + fs * 0.7, fs * 0.8, hx(col));
-                    y += fs * 1.5;
-                }
-
-                // Підказка внизу (без зламаних емодзі)
-                text(font, "Збереження золота, предметів та будинку на сервері.", card_x + pad, y + fs * 0.7, fs * 0.7, ha(0xffffff, 0.5));
-                y += fs * 0.9;
-                text(font, "Грайте з будь-якого пристрою під своїм акаунтом!", card_x + pad, y + fs * 0.7, fs * 0.7, ha(0xffffff, 0.4));
-            }
+            draw_account_card(ui, font, acc_ui, g.gold, g.score(), g.caught, g.biggest, g.houses, body, fs, pad, now, false);
         }
         _ => {}
     }

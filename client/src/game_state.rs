@@ -363,38 +363,30 @@ impl GameStateManager {
         }
     }
 
-    pub fn update(&mut self, font: &Font, settings: &mut Settings) -> bool {
+    pub fn update(&mut self, font: &Font, settings: &mut Settings, account_user: Option<&str>, account_gold: u32) -> Option<MenuAction> {
         let texts = get_texts(&settings.language);
 
         match self.menu.state {
             MenuState::Loading => {
                 self.menu.draw_loading(font, texts);
-                false
+                None
             }
             MenuState::MainMenu => {
-                if let Some(action) = self.menu.draw_main_menu(font, texts) {
+                if let Some(action) = self.menu.draw_main_menu(font, texts, account_user, account_gold) {
                     match action {
-                        MenuAction::Play | MenuAction::Continue => {
-                            self.menu.state = MenuState::InGame;
-                            self.in_game = true;
-                            return true;
-                        }
-                        MenuAction::NewGame => {
-                            // TODO #22: Propagate NewGame to main.rs to reset Game state
-                            self.menu.state = MenuState::InGame;
-                            self.in_game = true;
-                            return true;
-                        }
                         MenuAction::OpenSettings => {
                             self.menu.state = MenuState::Settings;
+                            None
                         }
                         MenuAction::Quit => {
                             self.should_quit = true;
+                            Some(action)
                         }
-                        _ => {}
+                        other => Some(other),
                     }
+                } else {
+                    None
                 }
-                false
             }
             MenuState::Settings => {
                 if let Some(action) = self.menu.draw_settings_menu(font, texts, settings) {
@@ -404,9 +396,9 @@ impl GameStateManager {
                         save_settings(settings);
                     }
                 }
-                false
+                None
             }
-            MenuState::InGame => true,
+            MenuState::InGame => None,
         }
     }
 

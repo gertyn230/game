@@ -267,19 +267,7 @@ impl RebindAction {
     ];
 
     pub fn icon(&self) -> &'static str {
-        match self {
-            RebindAction::MoveUp => "⬆️",
-            RebindAction::MoveDown => "⬇️",
-            RebindAction::MoveLeft => "⬅️",
-            RebindAction::MoveRight => "➡️",
-            RebindAction::Action => "⚡",
-            RebindAction::Inventory => "🎒",
-            RebindAction::Craft => "🔨",
-            RebindAction::Eat => "🍴",
-            RebindAction::Drink => "🥤",
-            RebindAction::Dig => "⛏️",
-            RebindAction::Menu => "⚙️",
-        }
+        ""
     }
 }
 

@@ -29,3 +29,7 @@ name = "android.permission.INTERNET"
 
 [package.metadata.android.activity_attributes]
 "android:screenOrientation" = "sensorLandscape"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+

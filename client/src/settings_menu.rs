@@ -130,10 +130,15 @@ impl SettingsMenu {
 
         draw_modern_panel(px, py, pw, ph);
 
-        // Заголовок та підзаголовок
+        // Заголовок та динамічний підзаголовок поточної вкладки
         let title_y = py + fs * 1.8;
-        text(font, &format!("⚙️ {}", texts.settings), px + 35.0, title_y, fs * 1.35, Color::from_rgba(241, 245, 249, 255));
-        text(font, texts.keybindings, px + 35.0, title_y + fs * 1.0, fs * 0.75, Color::from_rgba(148, 163, 184, 200));
+        text(font, texts.settings, px + 35.0, title_y, fs * 1.35, Color::from_rgba(241, 245, 249, 255));
+        let subtitle = match self.category {
+            SettingsCategory::General => texts.general_tab,
+            SettingsCategory::Audio => texts.audio_tab,
+            SettingsCategory::Controls => texts.keybindings,
+        };
+        text(font, subtitle, px + 35.0, title_y + fs * 0.95, fs * 0.75, Color::from_rgba(148, 163, 184, 200));
 
         // Кнопка закриття (✕) у верхньому правому кутку
         let close_btn_size = fs * 1.8;
@@ -150,18 +155,18 @@ impl SettingsMenu {
         let close_clicked = is_button_clicked(close_btn_x, close_btn_y, close_btn_size, close_btn_size);
         let mut should_close = close_clicked;
 
-        // Сучасні вкладки налаштувань (Tabs)
+        // Сучасні вкладки налаштувань (Tabs без зламаних емодзі)
         let tab_y = title_y + fs * 1.8;
         let tab_h = fs * 2.2;
         let tabs = [
-            (SettingsCategory::General, "🌐", texts.general_tab),
-            (SettingsCategory::Audio, "🎵", texts.audio_tab),
-            (SettingsCategory::Controls, "⌨️", texts.controls_tab),
+            (SettingsCategory::General, texts.general_tab),
+            (SettingsCategory::Audio, texts.audio_tab),
+            (SettingsCategory::Controls, texts.controls_tab),
         ];
 
         let tab_w = (pw - 70.0 - 20.0) / tabs.len() as f32;
 
-        for (i, (cat, icon, label)) in tabs.iter().enumerate() {
+        for (i, (cat, label)) in tabs.iter().enumerate() {
             let tx = px + 35.0 + i as f32 * (tab_w + 10.0);
             let active = self.category == *cat;
             let hovered = is_button_hovered(tx, tab_y, tab_w, tab_h);
@@ -183,7 +188,6 @@ impl SettingsMenu {
                 draw_rectangle_lines(tx, tab_y, tab_w, tab_h, 1.0, ha(0xffffff, if hovered { 0.12 } else { 0.05 }));
             }
 
-            let tab_title = format!("{} {}", icon, label);
             let tab_color = if active {
                 Color::from_rgba(56, 189, 248, 255)
             } else if hovered {
@@ -191,7 +195,7 @@ impl SettingsMenu {
             } else {
                 Color::from_rgba(148, 163, 184, 200)
             };
-            text_c(font, &tab_title, tx + tab_w / 2.0, tab_y + tab_h * 0.65, fs * 0.95, tab_color);
+            text_c(font, label, tx + tab_w / 2.0, tab_y + tab_h * 0.65, fs * 0.95, tab_color);
 
             if is_button_clicked(tx, tab_y, tab_w, tab_h) {
                 self.category = *cat;
@@ -235,9 +239,9 @@ impl SettingsMenu {
         text(font, texts.language, rect.x, rect.y + fs * 0.9, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
 
         let languages = [
-            ("🇺🇦 Українська", Language::Ukrainian),
-            ("🇬🇧 English", Language::English),
-            ("🇷🇺 Русский", Language::Russian),
+            ("Українська", Language::Ukrainian),
+            ("English", Language::English),
+            ("Русский", Language::Russian),
         ];
 
         let lang_btn_w = (rect.w - 20.0) / 3.0;
@@ -267,6 +271,11 @@ impl SettingsMenu {
             };
             draw_rectangle_lines(bx, lang_y, lang_btn_w, lang_btn_h, if selected { 2.0 } else { 1.0 }, border);
 
+            // Неонова цятка активної мови
+            if selected {
+                draw_circle(bx + 16.0, lang_y + lang_btn_h / 2.0, 3.5, Color::from_rgba(56, 189, 248, 255));
+            }
+
             text_c(font, name, bx + lang_btn_w / 2.0, lang_y + lang_btn_h * 0.6, fs * 0.95, if selected { WHITE } else { Color::from_rgba(203, 213, 225, 255) });
 
             if is_button_clicked(bx, lang_y, lang_btn_w, lang_btn_h) {
@@ -275,41 +284,44 @@ impl SettingsMenu {
             }
         }
 
-        // Секція вибору сервера
-        let srv_section_y = lang_y + lang_btn_h + fs * 1.8;
-        text(font, texts.server_label, rect.x, srv_section_y + fs * 0.9, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
-
-        let srv_card_w = rect.w;
-        let srv_card_h = fs * 4.2;
-        let srv_card_y = srv_section_y + fs * 1.6;
-        let srv_hovered = is_button_hovered(rect.x, srv_card_y, srv_card_w, srv_card_h);
-
-        let srv_bg = if srv_hovered { Color::from_rgba(30, 41, 59, 220) } else { Color::from_rgba(15, 23, 42, 180) };
-        draw_rectangle(rect.x, srv_card_y, srv_card_w, srv_card_h, srv_bg);
-        draw_rectangle_lines(rect.x, srv_card_y, srv_card_w, srv_card_h, 1.5, if srv_hovered { Color::from_rgba(56, 189, 248, 200) } else { Color::from_rgba(51, 65, 85, 150) });
-
-        // Назва сервера
-        text(font, settings.server_type.name(), rect.x + 20.0, srv_card_y + fs * 1.6, fs * 1.1, Color::from_rgba(56, 189, 248, 255));
-        text(font, settings.server_type.url(), rect.x + 20.0, srv_card_y + fs * 2.8, fs * 0.8, Color::from_rgba(148, 163, 184, 200));
-
-        // Кнопка перемикання справа (завжди активний основний сервер)
-        let change_btn_w = fs * 8.0;
-        let change_btn_h = fs * 2.2;
-        let change_btn_x = rect.x + srv_card_w - change_btn_w - 20.0;
-        let change_btn_y = srv_card_y + (srv_card_h - change_btn_h) / 2.0;
-        let ch_hovered = is_button_hovered(change_btn_x, change_btn_y, change_btn_w, change_btn_h);
-        draw_modern_button(font, change_btn_x, change_btn_y, change_btn_w, change_btn_h, "Активний", fs * 0.8, ch_hovered, false);
-
         // Секція мобільного інтерфейсу (для сенсорних екранів або тестування)
-        let mob_section_y = srv_card_y + srv_card_h + fs * 1.2;
+        let mob_section_y = lang_y + lang_btn_h + fs * 1.8;
         let mob_card_w = rect.w;
-        let mob_card_h = fs * 3.6;
+        let mob_card_h = fs * 3.8;
         let mob_bg = Color::from_rgba(15, 23, 42, 180);
         draw_rectangle(rect.x, mob_section_y, mob_card_w, mob_card_h, mob_bg);
         draw_rectangle_lines(rect.x, mob_section_y, mob_card_w, mob_card_h, 1.0, Color::from_rgba(51, 65, 85, 150));
-        text(font, "📱", rect.x + 20.0, mob_section_y + mob_card_h * 0.6, fs * 1.5, WHITE);
-        text(font, texts.mobile_mode, rect.x + 65.0, mob_section_y + fs * 1.4, fs * 1.0, Color::from_rgba(241, 245, 249, 255));
-        text(font, texts.mobile_mode_desc, rect.x + 65.0, mob_section_y + fs * 2.6, fs * 0.78, Color::from_rgba(148, 163, 184, 180));
+
+        // Піксельна іконка смартфона (без емодзі)
+        let phone_x = rect.x + 22.0;
+        let phone_y = mob_section_y + (mob_card_h - fs * 2.0) / 2.0;
+        let phone_w = fs * 1.15;
+        let phone_h = fs * 2.0;
+        draw_rectangle(phone_x, phone_y, phone_w, phone_h, Color::from_rgba(30, 41, 59, 255));
+        draw_rectangle_lines(phone_x, phone_y, phone_w, phone_h, 1.5, Color::from_rgba(56, 189, 248, 200));
+        draw_rectangle(phone_x + 2.5, phone_y + 3.0, phone_w - 5.0, phone_h - 8.0, Color::from_rgba(15, 23, 42, 255));
+        draw_circle(phone_x + phone_w / 2.0, phone_y + phone_h - 2.5, 1.0, Color::from_rgba(56, 189, 248, 240));
+
+        text(font, texts.mobile_mode, rect.x + 22.0 + phone_w + 16.0, mob_section_y + fs * 1.5, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
+        text(font, texts.mobile_mode_desc, rect.x + 22.0 + phone_w + 16.0, mob_section_y + fs * 2.7, fs * 0.8, Color::from_rgba(148, 163, 184, 180));
+
+        let mob_toggle_x = rect.x + mob_card_w - 75.0;
+        let mob_toggle_y = mob_section_y + (mob_card_h - 26.0) / 2.0;
+        let (mob_toggled, mob_val) = self.draw_modern_toggle(font, texts, mob_toggle_x, mob_toggle_y, settings.mobile_mode);
+        if mob_toggled {
+            settings.mobile_mode = mob_val;
+            save_settings(settings);
+        }
+
+        // Акуратний блок інформації про гру
+        let info_y = mob_section_y + mob_card_h + fs * 1.4;
+        let info_h = fs * 3.0;
+        draw_rectangle(rect.x, info_y, rect.w, info_h, Color::from_rgba(15, 23, 42, 140));
+        draw_rectangle_lines(rect.x, info_y, rect.w, info_h, 1.0, Color::from_rgba(51, 65, 85, 100));
+
+        let ver_str = format!("Pixel Village  v{}", env!("CARGO_PKG_VERSION"));
+        text(font, &ver_str, rect.x + 20.0, info_y + fs * 1.35, fs * 0.95, Color::from_rgba(203, 213, 225, 220));
+        text(font, "pixel-village.online", rect.x + 20.0, info_y + fs * 2.35, fs * 0.75, Color::from_rgba(56, 189, 248, 200));
 
         let mob_toggle_x = rect.x + mob_card_w - 75.0;
         let mob_toggle_y = mob_section_y + (mob_card_h - 26.0) / 2.0;
@@ -330,7 +342,7 @@ impl SettingsMenu {
         draw_rectangle(rect.x, y_music, card_w, card_h, Color::from_rgba(15, 23, 42, 180));
         draw_rectangle_lines(rect.x, y_music, card_w, card_h, 1.0, Color::from_rgba(51, 65, 85, 150));
 
-        text(font, &format!("🎵 {}", texts.music), rect.x + 20.0, y_music + fs * 1.5, fs * 1.1, Color::from_rgba(241, 245, 249, 255));
+        text(font, texts.music, rect.x + 20.0, y_music + fs * 1.5, fs * 1.1, Color::from_rgba(241, 245, 249, 255));
 
         // Toggle перемикач
         let toggle_x = rect.x + card_w - 75.0;
@@ -353,7 +365,7 @@ impl SettingsMenu {
         draw_rectangle(rect.x, y_sound, card_w, card_h, Color::from_rgba(15, 23, 42, 180));
         draw_rectangle_lines(rect.x, y_sound, card_w, card_h, 1.0, Color::from_rgba(51, 65, 85, 150));
 
-        text(font, &format!("🔊 {}", texts.sounds), rect.x + 20.0, y_sound + fs * 1.5, fs * 1.1, Color::from_rgba(241, 245, 249, 255));
+        text(font, texts.sounds, rect.x + 20.0, y_sound + fs * 1.5, fs * 1.1, Color::from_rgba(241, 245, 249, 255));
 
         let toggle2_x = rect.x + card_w - 75.0;
         let toggle2_y = y_sound + fs * 0.7;
@@ -429,8 +441,8 @@ impl SettingsMenu {
                 RebindAction::MoveLeft => texts.move_left,
                 RebindAction::MoveRight => texts.move_right,
             };
-            let title = format!("{} {}", action.icon(), action_name);
-            text(font, &title, bx + 12.0, by + item_h * 0.62, fs * 0.85, Color::from_rgba(241, 245, 249, 255));
+            let title = action_name;
+            text(font, title, bx + 14.0, by + item_h * 0.62, fs * 0.88, Color::from_rgba(241, 245, 249, 255));
 
             // Пігулка клавіші справа
             let key_box_w = if is_rebinding_this { fs * 7.5 } else { fs * 4.2 };
@@ -469,7 +481,7 @@ impl SettingsMenu {
         let reset_btn_y = start_y + (actions.len() as f32 / cols as f32).ceil() * (item_h + 8.0) + fs * 0.4;
 
         let r_hovered = is_button_hovered(reset_btn_x, reset_btn_y, reset_btn_w, reset_btn_h);
-        draw_modern_button(font, reset_btn_x, reset_btn_y, reset_btn_w, reset_btn_h, &format!("🔄 {}", texts.reset_defaults), fs * 0.82, r_hovered, false);
+        draw_modern_button(font, reset_btn_x, reset_btn_y, reset_btn_w, reset_btn_h, texts.reset_defaults, fs * 0.82, r_hovered, false);
 
         if is_button_clicked(reset_btn_x, reset_btn_y, reset_btn_w, reset_btn_h) {
             settings.keybindings = Default::default();

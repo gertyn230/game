@@ -20,6 +20,9 @@ pub enum MenuAction {
     NewGame,
     OpenSettings,
     CloseSettings,
+    OpenAccount,
+    OpenWebsite,
+    LogoutAccount,
     Quit,
     Back,
     Close,
@@ -364,7 +367,7 @@ impl Menu {
 
         // Логотип/назва гри
         let title_y = sh * 0.35;
-        let title = "🏡 Pixel Village";
+        let title = "Pixel Village";
         draw_text_ex(
             title,
             sw / 2.0 - measure_text(title, Some(font), (fs * 2.5) as u16, 1.0).width / 2.0,
@@ -447,11 +450,10 @@ impl Menu {
         );
     }
 
-    pub fn draw_main_menu(&mut self, font: &Font, texts: &Texts) -> Option<MenuAction> {
+    pub fn draw_main_menu(&mut self, font: &Font, texts: &Texts, account_user: Option<&str>, account_gold: u32) -> Option<MenuAction> {
         let (sw, sh) = (screen_width(), screen_height());
         let fs = (sw.min(sh) * 0.04).max(16.0);
 
-        // TODO #82: Call draw_particles in menu render, decouple cloud updates
         // Малюємо фон (або згенеровану заставку, або піксельний фон)
         if let Some(bg) = &self.background {
             draw_texture_ex(
@@ -469,29 +471,78 @@ impl Menu {
             self.draw_pixel_background(sw, sh);
         }
 
-        // Кнопки меню (без чорної панелі!)
-        let button_width = 400.0; // Збільшено для довгих слів
-        let button_height = 70.0;
-        let button_spacing = 25.0;
-        // TODO #33: Dynamically calculate button start_y based on screen height
-        let start_y = sh * 0.55;
-
-        let buttons = if self.has_save {
-            vec![
-                (texts.continue_game, MenuAction::Continue),
-                (texts.new_game, MenuAction::NewGame),
-                (texts.settings, MenuAction::OpenSettings),
-                (texts.quit, MenuAction::Quit),
-            ]
-        } else {
-            vec![
-                (texts.play, MenuAction::Play),
-                (texts.settings, MenuAction::OpenSettings),
-                (texts.quit, MenuAction::Quit),
-            ]
-        };
-
         let mut action = None;
+
+        // Верхній бейдж статусу акаунта (в правому верхньому кутку, щоб не закривати логотип)
+        let top_bar_y = 16.0;
+        let badge_h = 36.0;
+        let badge_w = 260.0f32.min(sw * 0.45);
+        let badge_x = sw - badge_w - 20.0;
+
+        if let Some(user) = account_user {
+            let hovered = is_button_hovered(badge_x, top_bar_y, badge_w, badge_h);
+            let clicked = is_button_clicked(badge_x, top_bar_y, badge_w, badge_h);
+            let bg_col = if hovered { Color::from_rgba(28, 48, 28, 240) } else { Color::from_rgba(18, 30, 18, 220) };
+            draw_rectangle(badge_x, top_bar_y, badge_w, badge_h, bg_col);
+            draw_rectangle_lines(badge_x, top_bar_y, badge_w, badge_h, 2.0, Color::from_rgba(46, 204, 113, if hovered { 255 } else { 180 }));
+
+            // Зелена піксельна цятка статусу (без емодзі)
+            draw_circle(badge_x + 16.0, top_bar_y + badge_h / 2.0, 4.5, Color::from_rgba(46, 204, 113, 255));
+
+            let label = format!("{} | {} G", user, account_gold);
+            let font_sz = 15u16;
+            let text_m = measure_text(&label, Some(font), font_sz, 1.0);
+            draw_text_ex(&label, badge_x + 28.0, top_bar_y + badge_h / 2.0 + text_m.height * 0.35, TextParams {
+                font: Some(font),
+                font_size: font_sz,
+                color: if hovered { Color::from_rgba(255, 255, 200, 255) } else { Color::from_rgba(235, 255, 235, 255) },
+                ..Default::default()
+            });
+
+            if clicked {
+                action = Some(MenuAction::OpenAccount);
+            }
+        } else {
+            let hovered = is_button_hovered(badge_x, top_bar_y, badge_w, badge_h);
+            let clicked = is_button_clicked(badge_x, top_bar_y, badge_w, badge_h);
+            let bg_col = if hovered { Color::from_rgba(55, 45, 25, 245) } else { Color::from_rgba(28, 22, 16, 220) };
+            draw_rectangle(badge_x, top_bar_y, badge_w, badge_h, bg_col);
+            draw_rectangle_lines(badge_x, top_bar_y, badge_w, badge_h, 2.0, if hovered { Color::from_rgba(241, 196, 15, 255) } else { Color::from_rgba(160, 120, 50, 180) });
+
+            // Світла цятка статусу (без емодзі)
+            draw_circle(badge_x + 16.0, top_bar_y + badge_h / 2.0, 4.0, Color::from_rgba(200, 200, 200, 200));
+
+            let label = format!("[ {} ]", texts.not_logged_in);
+            let font_sz = 14u16;
+            let text_m = measure_text(&label, Some(font), font_sz, 1.0);
+            draw_text_ex(&label, badge_x + 28.0, top_bar_y + badge_h / 2.0 + text_m.height * 0.35, TextParams {
+                font: Some(font),
+                font_size: font_sz,
+                color: if hovered { Color::from_rgba(255, 235, 160, 255) } else { Color::from_rgba(210, 210, 210, 255) },
+                ..Default::default()
+            });
+
+            if clicked {
+                action = Some(MenuAction::OpenAccount);
+            }
+        }
+
+        // Кнопки меню - акуратний дерев'яний стиль, оптимальні розміри
+        let button_width = (sw * 0.40).clamp(320.0, 440.0);
+        let button_height = (sh * 0.07).clamp(46.0, 56.0);
+        let button_spacing = (sh * 0.016).clamp(10.0, 15.0);
+
+        let buttons = vec![
+            (if self.has_save { texts.continue_game } else { texts.play }, MenuAction::Play),
+            (texts.btn_account, MenuAction::OpenAccount),
+            (texts.settings, MenuAction::OpenSettings),
+            (texts.btn_website, MenuAction::OpenWebsite),
+            (texts.quit, MenuAction::Quit),
+        ];
+
+        let total_btns_h = buttons.len() as f32 * (button_height + button_spacing) - button_spacing;
+        // Розміщуємо кнопки в середньо-нижній частині екрана ПІД логотипом "Pixel Village"
+        let start_y = (sh * 0.43).max(235.0).min(sh - total_btns_h - 30.0);
 
         for (i, (label, btn_action)) in buttons.iter().enumerate() {
             let y = start_y + i as f32 * (button_height + button_spacing);
@@ -500,57 +551,75 @@ impl Menu {
             let hovered = is_button_hovered(x, y, button_width, button_height);
             let clicked = is_button_clicked(x, y, button_width, button_height);
 
-            // Піксельна тінь
-            draw_rectangle(x + 6.0, y + 6.0, button_width, button_height, Color::from_rgba(20, 20, 30, 180));
+            // М'яка піксельна тінь кнопки
+            draw_rectangle(x + 4.0, y + 4.0, button_width, button_height, Color::from_rgba(15, 15, 20, 160));
 
-            // Дерев'яна кнопка з градієнтом
+            // Дерев'яна планка з насиченим теплим кольором
             let btn_color = if hovered {
-                Color::from_rgba(210, 180, 140, 255) // Світле дерево при наведенні
+                Color::from_rgba(175, 110, 52, 255) // Тепле золотисте дерево при наведенні
             } else {
-                Color::from_rgba(139, 90, 43, 255) // Темне дерево
+                Color::from_rgba(142, 85, 38, 255) // Насичений благородний дуб
             };
             draw_rectangle(x, y, button_width, button_height, btn_color);
 
-            // Внутрішня рамка (світліша)
-            draw_rectangle_lines(x + 3.0, y + 3.0, button_width - 6.0, button_height - 6.0, 2.0,
-                Color::from_rgba(210, 180, 140, 120));
+            // Верхній відблиск дошки (3D фаска)
+            draw_line(x + 2.0, y + 2.0, x + button_width - 2.0, y + 2.0, 2.0,
+                if hovered { Color::from_rgba(240, 180, 110, 220) } else { Color::from_rgba(200, 140, 80, 180) });
 
-            // Зовнішня рамка (темніша)
-            draw_rectangle_lines(x, y, button_width, button_height, 3.0,
-                Color::from_rgba(80, 50, 20, 255));
+            // Нижнє затемнення дошки (3D фаска)
+            draw_line(x + 2.0, y + button_height - 2.0, x + button_width - 2.0, y + button_height - 2.0, 2.0,
+                Color::from_rgba(70, 35, 15, 220));
 
-            // Декоративні кутові пікселі
-            let corner_size = 4.0;
-            let corner_color = Color::from_rgba(255, 220, 150, 255);
-            // Лівий верхній
-            draw_rectangle(x + 8.0, y + 8.0, corner_size, corner_size, corner_color);
-            // Правий верхній
-            draw_rectangle(x + button_width - 12.0, y + 8.0, corner_size, corner_size, corner_color);
-            // Лівий нижній
-            draw_rectangle(x + 8.0, y + button_height - 12.0, corner_size, corner_size, corner_color);
-            // Правий нижній
-            draw_rectangle(x + button_width - 12.0, y + button_height - 12.0, corner_size, corner_size, corner_color);
+            // Внутрішня декоративна рамка
+            draw_rectangle_lines(x + 3.0, y + 3.0, button_width - 6.0, button_height - 6.0, 1.5,
+                if hovered { Color::from_rgba(255, 220, 150, 140) } else { Color::from_rgba(190, 120, 60, 100) });
 
-            // Текст кнопки з тінню
+            // Зовнішня темна рамка
+            draw_rectangle_lines(x, y, button_width, button_height, 2.5,
+                Color::from_rgba(65, 32, 12, 255));
+
+            // Декоративні заклепки/цвяхи по кутах (3x3 з відблиском)
+            let nail_size = 3.0;
+            for (nx, ny) in [
+                (x + 7.0, y + 7.0),
+                (x + button_width - 10.0, y + 7.0),
+                (x + 7.0, y + button_height - 10.0),
+                (x + button_width - 10.0, y + button_height - 10.0),
+            ] {
+                draw_rectangle(nx + 1.0, ny + 1.0, nail_size, nail_size, Color::from_rgba(40, 20, 10, 200));
+                draw_rectangle(nx, ny, nail_size, nail_size, Color::from_rgba(235, 205, 135, 255));
+            }
+
+            // Динамічний підбір розміру шрифту (текст гарантовано не вилазить за межі дошки)
+            let mut font_size = ((button_height * 0.44).clamp(18.0, 24.0)) as u16;
+            let max_text_w = button_width - 48.0;
+            while font_size > 14 {
+                let m = measure_text(label, Some(font), font_size, 1.0);
+                if m.width <= max_text_w {
+                    break;
+                }
+                font_size -= 1;
+            }
+
             let text_color = if hovered {
-                Color::from_rgba(50, 30, 10, 255) // Темний текст на світлій кнопці
+                Color::from_rgba(255, 255, 200, 255) // Сяючий золотистий
             } else {
-                Color::from_rgba(255, 240, 200, 255) // Світлий текст на темній кнопці
+                Color::from_rgba(255, 245, 225, 255) // М'який теплий крем
             };
 
-            let text_measure = measure_text(label, Some(font), (fs * 1.4) as u16, 1.0);
+            let text_measure = measure_text(label, Some(font), font_size, 1.0);
             let text_x = x + (button_width - text_measure.width) / 2.0;
-            let text_y = y + (button_height + text_measure.height) / 2.0;
+            let text_y = y + button_height / 2.0 + text_measure.height * 0.35;
 
             // Тінь тексту
             draw_text_ex(
                 label,
-                text_x + 2.0,
-                text_y + 2.0,
+                text_x + 1.5,
+                text_y + 1.5,
                 TextParams {
                     font: Some(font),
-                    font_size: (fs * 1.4) as u16,
-                    color: Color::from_rgba(0, 0, 0, 100),
+                    font_size,
+                    color: Color::from_rgba(20, 10, 5, 220),
                     ..Default::default()
                 },
             );
@@ -562,7 +631,7 @@ impl Menu {
                 text_y,
                 TextParams {
                     font: Some(font),
-                    font_size: (fs * 1.4) as u16,
+                    font_size,
                     color: text_color,
                     ..Default::default()
                 },
