@@ -753,11 +753,12 @@ footer {
               </p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <span id="discordLinkCodeBox" style="display:none;font-family:monospace;font-size:15px;font-weight:700;padding:7px 12px;border-radius:8px;background:rgba(88,101,242,.2);border:1px solid rgba(88,101,242,.5);color:#c7d2fe"></span>
+              <span id="discordLinkCodeBox" title="Натисни, щоб скопіювати" onclick="copyDiscordCode()" style="display:none;cursor:pointer;font-family:monospace;font-size:15px;font-weight:700;padding:7px 12px;border-radius:8px;background:rgba(88,101,242,.2);border:1px solid rgba(88,101,242,.5);color:#c7d2fe"></span>
               <button class="btn-copy" id="btnGenDiscordCode" onclick="generateDiscordCode()" style="padding:8px 14px;font-size:13px">🔗 Отримати код</button>
               <button class="btn-copy" id="btnUnlinkDiscord" onclick="unlinkDiscord()" style="display:none;padding:8px 14px;font-size:13px;background:#7f1d1d">Відв'язати</button>
             </div>
           </div>
+          <div class="alert" id="discordAlert" style="margin-top:12px"></div>
         </div>
 
         <!-- Історія моїх звернень та відповіді модераторів -->
@@ -1582,20 +1583,40 @@ function closeDeleteModal() {
   document.getElementById('deleteAccountModal').classList.remove('open');
 }
 
+let discordPollTimer = null;
+let discordWaitingLink = false;
+
 async function fetchDiscordStatus() {
   if (!sessionToken) return;
   try {
     const res = await fetch(`${API_BASE}/api/account/discord-status`, { headers: authHeaders() });
     const d = await res.json();
     const st = document.getElementById('discordStatusText');
+    const btnGen = document.getElementById('btnGenDiscordCode');
     const btnUnlink = document.getElementById('btnUnlinkDiscord');
     const codeBox = document.getElementById('discordLinkCodeBox');
     if (d && d.success && d.linked) {
-      if (st) st.textContent = '✅ Прив\'язано до Discord: ' + (d.discord_username || d.discord_id);
+      if (discordPollTimer) { clearInterval(discordPollTimer); discordPollTimer = null; }
+      const uname = d.discord_username || d.discord_id;
+      if (st) {
+        st.style.color = '#4ade80';
+        st.style.fontWeight = '700';
+        st.textContent = `✅ Прив'язано до Discord: ${uname}`;
+      }
+      if (btnGen) btnGen.style.display = 'none';
       if (btnUnlink) btnUnlink.style.display = 'inline-block';
       if (codeBox) codeBox.style.display = 'none';
+      if (discordWaitingLink) {
+        discordWaitingLink = false;
+        showAlert('discordAlert', `🎉 Discord успішно прив'язано (${uname})! Тепер ти отримуватимеш сповіщення про ринок і авто-ролі.`, false);
+      }
     } else {
-      if (st) st.textContent = 'Прив\'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.';
+      if (st) {
+        st.style.color = '';
+        st.style.fontWeight = '';
+        st.textContent = 'Прив\'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.';
+      }
+      if (btnGen) btnGen.style.display = 'inline-block';
       if (btnUnlink) btnUnlink.style.display = 'none';
     }
   } catch (_) {}
@@ -1611,19 +1632,42 @@ async function generateDiscordCode() {
     const d = await res.json();
     const codeBox = document.getElementById('discordLinkCodeBox');
     if (d && d.success && d.code && codeBox) {
+      const cmd = '/link ' + d.code;
       codeBox.style.display = 'inline-block';
-      codeBox.textContent = '/link ' + d.code;
+      codeBox.textContent = cmd;
+      discordWaitingLink = true;
+      showAlert('discordAlert', `⏳ Введи в Discord команду: ${cmd} (натисни на код, щоб скопіювати). Сторінка автоматично оновить статус після прив'язки.`, false);
+      if (discordPollTimer) clearInterval(discordPollTimer);
+      let ticks = 0;
+      discordPollTimer = setInterval(() => {
+        ticks++;
+        if (ticks > 72) { clearInterval(discordPollTimer); discordPollTimer = null; return; }
+        fetchDiscordStatus();
+      }, 2500);
     }
   } catch (_) {}
+}
+
+function copyDiscordCode() {
+  const box = document.getElementById('discordLinkCodeBox');
+  const txt = box ? box.textContent.trim() : '';
+  if (!txt) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).catch(() => {});
+  }
+  showAlert('discordAlert', `📋 Скопійовано: ${txt} — встав це в чат Discord-сервера!`, false);
 }
 
 async function unlinkDiscord() {
   if (!sessionToken) return;
   try {
+    if (discordPollTimer) { clearInterval(discordPollTimer); discordPollTimer = null; }
+    discordWaitingLink = false;
     await fetch(`${API_BASE}/api/account/discord-unlink`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
     });
+    showAlert('discordAlert', 'Discord відв\'язано від акаунту.', false);
     fetchDiscordStatus();
   } catch (_) {}
 }
