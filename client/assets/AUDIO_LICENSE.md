@@ -4,17 +4,27 @@
 
 All sound effects and musical tracks included in **Pixel Village** are **100% Royalty-Free and cleared for commercial release worldwide and in the European Union (EU)** under the **Creative Commons CC0 1.0 Universal (Public Domain Dedication)** license.
 
-### 🎵 Origin of Audio Assets:
-1. **Procedural Synthesis**: All sound effects (`hit.wav`, `craft.wav`, `pickup.wav`, `eat.wav`, `drink.wav`, `click.wav`, `step.wav`, `death.wav`, `crit.wav`) and the background music (`menu_music.wav`, `background.wav`) are procedurally synthesized from scratch via mathematical waveform generation (pure additive synthesis, frequency modulation, and physical acoustic simulation).
-2. **Zero Third-Party Copyright**: No proprietary loops, commercial sample packs, or copyrighted recordings were used.
-3. **Content ID & DMCA Free**: These audio files carry zero digital fingerprinting / Content ID claims, ensuring safe streaming on YouTube, Twitch, TikTok, and distribution on Steam, Google Play, Apple App Store, and European game portals without risk of copyright strikes or DMCA takedowns.
+### 🎵 Audio Assets & Provenance:
 
-### ⚖️ License Terms (CC0 1.0 Universal):
-- **Commercial Use**: Permitted without restriction.
+1. **Background Music ("Town Theme RPG")**:
+   - **Title**: Town Theme (RPG) / PixelSphere
+   - **Composer**: cynicmusic (The Cynic Project)
+   - **Source**: [OpenGameArt.org](https://opengameart.org/content/town-theme-rpg)
+   - **License**: Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+   - **Instruments**: Acoustic harp, recorder, flute, warm orchestral percussion.
+   - **Status**: 100% Royalty-Free, commercial and non-commercial worldwide rights, zero copyright claims.
+
+2. **Sound Effects (`hit.wav`, `craft.wav`, `pickup.wav`, `eat.wav`, `drink.wav`, `click.wav`, `step.wav`, `death.wav`, `crit.wav`)**:
+   - **Creation**: Procedural physical synthesis & mathematical waveform modeling.
+   - **License**: CC0 1.0 Universal (Public Domain Dedication)
+   - **Status**: 100% Original, zero third-party samples, zero Content ID fingerprinting.
+
+### ⚖️ License Summary:
+- **Commercial Use**: Permitted without restriction or fees.
 - **Modification & Distribution**: Permitted.
 - **Royalties**: 0% (No royalties or licensing fees ever required).
-- **Attribution**: Optional (Not legally required).
+- **Streaming & Content Creation**: 100% safe for Twitch, YouTube, TikTok, Steam, Google Play, Apple App Store.
 
 *Developer*: gertyn230  
 *Product*: Pixel Village  
-*Jurisdiction*: Worldwide / European Union Compatible  
+*License*: CC0 1.0 Universal  
