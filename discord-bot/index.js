@@ -163,7 +163,7 @@ client.once('ready', async () => {
   try {
     await client.application.commands.set(commands);
     for (const guild of client.guilds.cache.values()) {
-      await guild.commands.set(commands).catch(() => {});
+      await guild.commands.set([]).catch(() => {});
     }
     console.log(`✅ Slash-команди зареєстровано (${commands.length} шт.)`);
   } catch (err) {
@@ -174,7 +174,7 @@ client.once('ready', async () => {
 });
 
 client.on('guildCreate', async guild => {
-  await guild.commands.set(commands).catch(() => {});
+  await guild.commands.set([]).catch(() => {});
 });
 
 function requireStaffKey(interaction) {
