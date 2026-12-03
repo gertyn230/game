@@ -94,10 +94,16 @@ pub struct Offer {
     pub price: u32,
 }
 
+fn default_role() -> String {
+    "player".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct AccountData {
     pub email: String,
     pub username: String,
+    #[serde(default = "default_role")]
+    pub role: String,
     pub gold: u32,
     pub score: u32,
     pub fish: u32,

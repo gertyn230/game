@@ -389,7 +389,59 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .tag-blue { background: rgba(56, 189, 248, 0.15); color: var(--accent-blue); border: 1px solid rgba(56, 189, 248, 0.3); }
 .tag-amber { background: rgba(245, 158, 11, 0.15); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.3); }
 .tag-rose { background: rgba(244, 63, 94, 0.15); color: var(--accent-rose); border: 1px solid rgba(244, 63, 94, 0.3); }
+.tag-purple { background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
+.tag-gold { background: rgba(255, 200, 61, 0.16); color: #ffd666; border: 1px solid rgba(255, 200, 61, 0.4); }
 .tag-gray { background: rgba(148, 163, 184, 0.12); color: var(--text-muted); border: 1px solid var(--border); }
+
+.mod-analytics-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+@media (max-width: 960px) {
+  .mod-analytics-grid { grid-template-columns: 1fr; }
+}
+.bar-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 10px;
+  align-items: end;
+  height: 150px;
+  padding: 14px 8px 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.bar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.bar-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 105px;
+  width: 100%;
+  justify-content: center;
+}
+.bar-col {
+  width: 12px;
+  border-radius: 4px 4px 0 0;
+  min-height: 4px;
+  transition: height 0.3s ease;
+}
+.bar-col.bans { background: var(--accent-rose); }
+.bar-col.reports { background: var(--accent-amber); }
+.bar-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
 
 /* Buttons */
 .btn {
@@ -651,50 +703,51 @@ input:focus, select:focus, textarea:focus {
   </div>
 
   <nav class="nav-links">
-    <button class="nav-link active" data-tab="overview">
+    <button class="nav-link active" data-tab="overview" data-min-role="moderator">
       <span>📊</span> Огляд & Гравці
       <span class="badge" id="badgeOnline">0</span>
     </button>
-    <button class="nav-link" data-tab="radar">
+    <button class="nav-link" data-tab="radar" data-min-role="moderator">
       <span>🗺️</span> Жива Радар-Карта
     </button>
-    <button class="nav-link" data-tab="moderation">
+    <button class="nav-link" data-tab="moderation" data-min-role="moderator">
       <span>⚖️</span> Модерація & Бани
       <span class="badge" id="badgeBans">0</span>
     </button>
-    <button class="nav-link" data-tab="tickets">
-      <span>🎫</span> Тікети підтримки
+    <button class="nav-link" data-tab="tickets" data-min-role="moderator">
+      <span>🎫</span> Скарги & Тікети
       <span class="badge" id="badgeTickets">0</span>
     </button>
-    <button class="nav-link" data-tab="promos">
+    <button class="nav-link" data-tab="promos" data-min-role="admin">
       <span>🎁</span> Промокоди
     </button>
-    <button class="nav-link" data-tab="updates">
+    <button class="nav-link" data-tab="updates" data-min-role="admin">
       <span>🚀</span> Оновлення сайту
     </button>
-    <button class="nav-link" data-tab="accounts">
-      <span>👥</span> Акаунти гравців
+    <button class="nav-link" data-tab="accounts" data-min-role="admin">
+      <span>👥</span> Акаунти & Ролі
       <span class="badge" id="badgeAccounts">0</span>
     </button>
-    <button class="nav-link" data-tab="broadcast">
+    <button class="nav-link" data-tab="broadcast" data-min-role="admin">
       <span>📢</span> Оголошення гравцям
     </button>
-    <button class="nav-link" data-tab="logs">
+    <button class="nav-link" data-tab="logs" data-min-role="admin">
       <span>📜</span> Журнал аудиту
     </button>
-    <button class="nav-link" data-tab="settings">
+    <button class="nav-link" data-tab="settings" data-min-role="developer">
       <span>⚙️</span> Налаштування
     </button>
   </nav>
 
   <div class="aside-footer">
+    <a href="https://pixel-village.online/cabinet" class="btn btn-sm" id="btnBackToCabinet" style="width:100%;justify-content:center">👤 Особистий кабінет</a>
     <div class="server-status-pill">
       <div class="status-dot" id="serverStatusDot"></div>
       <span id="serverStatusText" style="flex:1;">Підключення...</span>
       <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);" id="pingMs">--ms</span>
     </div>
     <div style="color:var(--text-dim);font-size:11px;text-align:center;">
-      Версія v<span id="serverVersion">1.7.4</span>
+      Версія v<span id="serverVersion">1.8.7</span>
     </div>
   </div>
 </aside>
@@ -714,8 +767,9 @@ input:focus, select:focus, textarea:focus {
         <button id="btnTabRender" class="btn btn-sm" style="padding:4px 10px;font-size:12px;background:transparent;color:var(--text-muted);border:1px solid transparent" onclick="switchAdminServer('render')">☁️ Render: <b id="badgeRender">0</b></button>
         <button id="btnTabAll" class="btn btn-sm" style="padding:4px 10px;font-size:12px;background:transparent;color:var(--text-muted);border:1px solid transparent" onclick="switchAdminServer('all')">👥 Всі: <b id="badgeTotal">0</b></button>
       </div>
-      <div class="key-badge" id="keyBadge" title="Натисніть для зміни ADMIN_KEY">
-        <span>🔑</span> <span id="keyText">Встановити ключ</span>
+      <div id="staffIdentityBadge" class="tag tag-gray" style="padding:6px 10px;font-size:12px;display:none;"></div>
+      <div class="key-badge" id="keyBadge" title="Натисніть для входу або зміни ключа">
+        <span>🔑</span> <span id="keyText">Увійти / Ключ</span>
       </div>
       <button class="btn btn-sm" id="btnRefresh" title="Оновити дані зараз">
         🔄 Оновити
@@ -856,6 +910,73 @@ input:focus, select:focus, textarea:focus {
 
     <!-- TAB 3: MODERATION -->
     <div class="tab-content" id="tab-moderation">
+      <!-- Moderation & Reports Analytics KPI -->
+      <div class="metrics-grid">
+        <div class="metric-card rose">
+          <div class="metric-title"><span>Усього банів (історія)</span><span>🔨</span></div>
+          <div class="metric-value" id="modStatTotalBans">0</div>
+          <div class="metric-sub" id="modStatPermBans">Перманентних: 0</div>
+        </div>
+        <div class="metric-card amber">
+          <div class="metric-title"><span>Активні бани зараз</span><span>🚫</span></div>
+          <div class="metric-value" id="modStatActiveBans">0</div>
+          <div class="metric-sub" id="modStatEndedBans">Розбанено / минуло: 0</div>
+        </div>
+        <div class="metric-card blue">
+          <div class="metric-title"><span>Мути та кіки</span><span>🔇</span></div>
+          <div class="metric-value" id="modStatActiveMutes">0</div>
+          <div class="metric-sub" id="modStatMutesKicksSub">Всього мутів: 0 • Кіків: 0</div>
+        </div>
+        <div class="metric-card purple">
+          <div class="metric-title"><span>Скарги (жалоби)</span><span>⚠️</span></div>
+          <div class="metric-value" id="modStatReportsTotal">0</div>
+          <div class="metric-sub" id="modStatReportsSub">Відкриті: 0 • Вирішені: 0</div>
+        </div>
+        <div class="metric-card green">
+          <div class="metric-title"><span>Усі тікети підтримки</span><span>🎫</span></div>
+          <div class="metric-value" id="modStatTicketsTotal">0</div>
+          <div class="metric-sub" id="modStatTicketsSub">Нові: 0 • В роботі: 0</div>
+        </div>
+      </div>
+
+      <!-- 7-Day Activity & Top Moderators -->
+      <div class="mod-analytics-grid">
+        <div class="panel" style="margin-bottom:0;">
+          <div class="panel-header" style="margin-bottom:12px;">
+            <div>
+              <div class="panel-title">📈 Активність банів та скарг (7 днів)</div>
+              <div class="panel-subtitle">Динаміка покарань та скарг на порушників</div>
+            </div>
+            <div style="display:flex;gap:12px;font-size:12px;color:var(--text-muted);">
+              <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent-rose);margin-right:4px;"></span>Бани</span>
+              <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent-amber);margin-right:4px;"></span>Скарги</span>
+            </div>
+          </div>
+          <div class="bar-chart" id="modActivityChart">
+            <div style="grid-column:span 7;text-align:center;color:var(--text-dim);align-self:center;">Завантаження статистики...</div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:0;">
+          <div class="panel-title" style="margin-bottom:12px;">🏆 Рейтинг модерації (хто видавав покарання)</div>
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Модератор</th>
+                  <th>Бани</th>
+                  <th>Мути</th>
+                  <th>Разом</th>
+                </tr>
+              </thead>
+              <tbody id="topModeratorsBody">
+                <tr><td colspan="4" class="empty-state" style="padding:18px;">Немає даних</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <!-- Quick Action Panel -->
       <div class="panel">
         <div class="panel-title" style="margin-bottom:12px;">⚡ Швидке покарання порушника</div>
@@ -933,17 +1054,51 @@ input:focus, select:focus, textarea:focus {
           </table>
         </div>
       </div>
+
+      <!-- Full Ban History -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">📚 Історія банів (останні 30 записів)</div>
+            <div class="panel-subtitle">Усі видані бани збережені в SQLite базі даних</div>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>#ID</th>
+                <th>Гравець</th>
+                <th>Причина</th>
+                <th>Модератор</th>
+                <th>Дата видачі</th>
+                <th>Статус</th>
+              </tr>
+            </thead>
+            <tbody id="banHistoryBody">
+              <tr><td colspan="6" class="empty-state">Історія банів порожня</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
-    <!-- TAB 4: TICKETS -->
+    <!-- TAB 4: TICKETS & REPORTS -->
     <div class="tab-content" id="tab-tickets">
       <div class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">🎫 Тікети підтримки від гравців</div>
+            <div class="panel-title">🎫 Скарги на гравців (жалоби) та тікети підтримки</div>
             <div class="panel-subtitle">Збережені в SQLite базі даних сервера</div>
           </div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="ticketFilterType" style="font-size:12px;padding:4px 8px;">
+              <option value="">Усі типи</option>
+              <option value="скарга">⚠️ Тільки скарги (жалоби)</option>
+              <option value="баг">🐛 Помилки / Баги</option>
+              <option value="питання">❓ Питання</option>
+              <option value="пропозиція">💡 Пропозиції</option>
+            </select>
             <select id="ticketFilterStatus" style="font-size:12px;padding:4px 8px;">
               <option value="">Усі статуси</option>
               <option value="нова">Нові</option>
@@ -1120,8 +1275,17 @@ input:focus, select:focus, textarea:focus {
     <div class="tab-content" id="tab-accounts">
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-          <div class="panel-title" style="margin-bottom:0;">👥 Зареєстровані акаунти гравців</div>
-          <div style="display:flex;gap:10px;align-items:center;">
+          <div class="panel-title" style="margin-bottom:0;">👥 Зареєстровані акаунти та ролі</div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <select id="accountRoleFilter" onchange="filterAccountsTable()" style="padding:6px 10px;font-size:13px;">
+              <option value="">Усі ролі</option>
+              <option value="staff">⭐ Лише команда (персонал)</option>
+              <option value="owner">👑 Власник</option>
+              <option value="developer">💻 Розробник</option>
+              <option value="admin">🛡️ Адміністратор</option>
+              <option value="moderator">⚖️ Модератор</option>
+              <option value="player">🌱 Гравець</option>
+            </select>
             <input type="text" id="accountSearchInput" placeholder="Пошук за поштою або ніком..." oninput="filterAccountsTable()" style="padding:6px 12px;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);color:#fff;font-size:13px;width:240px;">
             <button class="btn btn-sm btn-primary" onclick="loadAdminAccounts()">🔄 Оновити</button>
           </div>
@@ -1133,6 +1297,7 @@ input:focus, select:focus, textarea:focus {
                 <th>#ID</th>
                 <th>Електронна пошта</th>
                 <th>Нікнейм</th>
+                <th>Роль</th>
                 <th>Золото</th>
                 <th>Очки</th>
                 <th>Риба</th>
@@ -1142,7 +1307,7 @@ input:focus, select:focus, textarea:focus {
               </tr>
             </thead>
             <tbody id="accountsTableBody">
-              <tr><td colspan="9" class="empty-state">Завантаження акаунтів...</td></tr>
+              <tr><td colspan="10" class="empty-state">Завантаження акаунтів...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1184,23 +1349,37 @@ input:focus, select:focus, textarea:focus {
   </div>
 </main>
 
-<!-- Modal for ADMIN_KEY -->
+<!-- Modal for Staff Login or ADMIN_KEY -->
 <div class="modal-overlay" id="keyModal">
   <div class="modal">
     <div class="modal-header">
-      <div class="modal-title">🔑 Авторизація адміністратора</div>
+      <div class="modal-title">🔑 Авторизація адміністрації</div>
       <button class="modal-close" onclick="closeKeyModal()">✕</button>
     </div>
-    <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px;">
-      Введіть ключ доступу <code style="color:var(--accent-green);">ADMIN_KEY</code> для виконання операцій модерації, розсилки оголошень та перегляду логів.
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px;">
+      Увійдіть через свій акаунт (з роллю Модератора / Адміна / Розробника / Власника) або введіть майстер-ключ <code style="color:var(--accent-green);">ADMIN_KEY</code>.
     </p>
+    <div style="border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:14px;">
+      <div class="form-group" style="margin-bottom:10px;">
+        <label>Email акаунту</label>
+        <input type="email" id="inputModalEmail" placeholder="name@example.com" style="width:100%;">
+      </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label>Пароль</label>
+        <input type="password" id="inputModalPassword" placeholder="Ваш пароль..." style="width:100%;">
+      </div>
+      <button class="btn btn-primary" id="btnStaffEmailLogin" style="width:100%;">Увійти через акаунт</button>
+    </div>
     <div class="form-group">
-      <label>Секретний ADMIN_KEY</label>
+      <label>Або секретний ADMIN_KEY (Власник)</label>
       <input type="password" id="inputModalKey" placeholder="Введіть ключ..." style="width:100%;">
     </div>
-    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px;">
-      <button class="btn" onclick="closeKeyModal()">Скасувати</button>
-      <button class="btn btn-primary" id="btnSaveModalKey">Зберегти та увійти</button>
+    <div style="display:flex;justify-content:space-between;gap:10px;margin-top:16px;flex-wrap:wrap;">
+      <button class="btn btn-danger btn-sm" id="btnClearAuth" onclick="clearAdminAuth()">Вийти</button>
+      <div style="display:flex;gap:10px;">
+        <button class="btn" onclick="closeKeyModal()">Скасувати</button>
+        <button class="btn btn-primary" id="btnSaveModalKey">Увійти за ключем</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1258,6 +1437,39 @@ input:focus, select:focus, textarea:focus {
   </div>
 </div>
 
+<!-- Modal for Role Assignment (Owner Only) -->
+<div class="modal-overlay" id="roleModal">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-header">
+      <div class="modal-title">🎭 Призначити роль користувачу</div>
+      <button class="modal-close" onclick="closeRoleModal()">✕</button>
+    </div>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px;">
+      Оберіть рівень доступу для акаунту. Модератори бачать статистику банів, мути та скарги; Адміни та Розробники мають розширений доступ.
+    </p>
+    <form onsubmit="submitSetRole(event)">
+      <div class="form-group">
+        <label>Акаунт</label>
+        <input type="text" id="roleAccEmail" readonly style="opacity:0.8;background:rgba(255,255,255,0.05);cursor:not-allowed;">
+      </div>
+      <div class="form-group">
+        <label>Роль на сайті та в адмінці</label>
+        <select id="roleAccSelect" style="width:100%;">
+          <option value="player">🌱 Гравець (звичайний доступ)</option>
+          <option value="moderator">⚖️ Модератор (бани, мути, кіки, скарги, статистика)</option>
+          <option value="admin">🛡️ Адміністратор (модерація + промокоди, новини, розсилка, акаунти)</option>
+          <option value="developer">💻 Розробник (адмін + конфіг сервера)</option>
+          <option value="owner">👑 Власник (повний доступ + керування ролями)</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+        <button type="button" class="btn" onclick="closeRoleModal()">Скасувати</button>
+        <button type="submit" class="btn btn-primary">Зберегти роль</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Toast Container -->
 <div id="toastContainer"></div>
 
@@ -1273,8 +1485,30 @@ if (urlApi) {
   localStorage.setItem('pv_api_base', urlApi);
 }
 
+var ROLE_LEVELS = { player: 0, moderator: 1, admin: 2, developer: 3, owner: 4 };
+var ROLE_META = {
+  owner: { label: '👑 Власник', cls: 'tag-gold' },
+  developer: { label: '💻 Розробник', cls: 'tag-purple' },
+  admin: { label: '🛡️ Адміністратор', cls: 'tag-green' },
+  moderator: { label: '⚖️ Модератор', cls: 'tag-blue' },
+  player: { label: '🌱 Гравець', cls: 'tag-gray' }
+};
+
+function roleLevel(role) {
+  return ROLE_LEVELS[(role || 'player').toLowerCase()] || 0;
+}
+
+function roleBadgeHtml(role) {
+  var r = ROLE_META[(role || 'player').toLowerCase()] ? role.toLowerCase() : 'player';
+  var m = ROLE_META[r];
+  return '<span class="tag ' + m.cls + '">' + m.label + '</span>';
+}
+
 var state = {
   adminKey: urlKey || localStorage.getItem('pv_admin_key') || '',
+  sessionToken: localStorage.getItem('pv_session') || '',
+  staffRole: '',
+  staffActor: '',
   apiBase: urlApi || localStorage.getItem('pv_api_base') || '',
   currentTab: 'overview',
   activeServer: 'all', // 'vps', 'render', or 'all'
@@ -1287,6 +1521,7 @@ var state = {
   cachedTickets: [],
   cachedLogs: [],
   cachedPromos: [],
+  cachedModStats: null,
   refreshTimer: null,
   isRefreshing: false
 };
@@ -1294,11 +1529,10 @@ var state = {
 // Compute effective API base
 function getApiBase() {
   if (state.apiBase) return state.apiBase.replace(/\/+$/, '');
-  // If running on admin.pixel-village.online, use same origin or api.pixel-village.online
-  if (window.location.hostname === 'admin.pixel-village.online') {
+  var host = window.location.hostname;
+  if (host === 'admin.pixel-village.online' || host === 'pixel-village.online' || host === 'www.pixel-village.online') {
     return 'https://api.pixel-village.online';
   }
-  // Otherwise use same origin (relative URL)
   return window.location.origin;
 }
 
@@ -1370,7 +1604,7 @@ window.switchAdminServer = function(srv) {
   if (state.currentTab === 'radar') renderRadar();
 };
 
-// API request helper with authentication
+// API request helper with authentication (ADMIN_KEY or user sessionToken)
 async function api(method, endpoint, body) {
   var url = getApiBase() + endpoint;
   var headers = {
@@ -1379,6 +1613,8 @@ async function api(method, endpoint, body) {
   if (state.adminKey) {
     headers['X-Admin-Key'] = state.adminKey;
     headers['Authorization'] = 'Bearer ' + state.adminKey;
+  } else if (state.sessionToken) {
+    headers['Authorization'] = 'Bearer ' + state.sessionToken;
   }
 
   var opts = { method: method, headers: headers };
@@ -1394,6 +1630,9 @@ async function api(method, endpoint, body) {
     if (res.status === 401) {
       updateKeyBadge(false);
       throw new Error('Невірний ADMIN_KEY або сесія завершена');
+    }
+    if (res.status === 403) {
+      throw new Error('Недостатньо прав для цієї дії (роль: ' + (state.staffRole || 'player') + ')');
     }
     if (res.status === 429) {
       throw new Error('Забагато спроб (Rate Limit). Зачекайте 5 хвилин.');
@@ -1429,13 +1668,51 @@ function setServerOnline(online) {
 function updateKeyBadge(isValid) {
   var badge = document.getElementById('keyBadge');
   var text = document.getElementById('keyText');
-  if (state.adminKey) {
+  var hasCred = !!(state.adminKey || state.sessionToken);
+  if (hasCred) {
     badge.className = 'key-badge ' + (isValid ? 'valid' : 'invalid');
-    text.textContent = isValid ? 'Ключ активний' : 'Помилка ключа';
+    if (state.adminKey) {
+      text.textContent = isValid ? 'Ключ активний' : 'Помилка ключа';
+    } else {
+      text.textContent = isValid ? 'Сесія активна' : 'Увійти знову';
+    }
   } else {
     badge.className = 'key-badge';
-    text.textContent = 'Встановити ключ';
+    text.textContent = 'Увійти / Ключ';
   }
+}
+
+function applyRolePermissions(role, actor) {
+  state.staffRole = role || '';
+  state.staffActor = actor || '';
+  var lvl = role ? roleLevel(role) : 0;
+
+  var idBadge = document.getElementById('staffIdentityBadge');
+  if (idBadge) {
+    if (role) {
+      var r = ROLE_META[role] ? role : 'player';
+      var m = ROLE_META[r];
+      idBadge.className = 'tag ' + m.cls;
+      idBadge.textContent = m.label + (actor ? ' • ' + actor.replace(/\s*\(.*\)$/, '') : '');
+      idBadge.style.display = 'inline-flex';
+    } else {
+      idBadge.style.display = 'none';
+    }
+  }
+
+  document.querySelectorAll('.nav-link[data-min-role]').forEach(function(btn) {
+    var minRole = btn.dataset.minRole || 'moderator';
+    // Always keep settings accessible so user can configure key/API
+    if (btn.dataset.tab === 'settings') {
+      btn.style.display = (!role || lvl >= roleLevel(minRole)) ? 'flex' : 'none';
+      return;
+    }
+    if (!role) {
+      btn.style.display = 'flex';
+    } else {
+      btn.style.display = (lvl >= roleLevel(minRole)) ? 'flex' : 'none';
+    }
+  });
 }
 
 // ==================== TABS NAVIGATION ====================
@@ -1522,11 +1799,14 @@ async function refreshAll() {
     document.getElementById('badgeOnline').textContent = totalOnline;
     if (state.currentTab === 'radar') renderRadar();
 
-    // 2. Fetch admin stats if key exists
-    if (state.adminKey) {
+    // 2. Fetch admin stats if authenticated (ADMIN_KEY or pv_session)
+    if (state.adminKey || state.sessionToken) {
       try {
         var stats = await api('GET', '/api/admin/stats');
         if (stats) {
+          if (stats.auth && stats.auth.role) {
+            applyRolePermissions(stats.auth.role, stats.auth.actor);
+          }
           if (stats.players && stats.players.list) {
             state.cachedPlayers = stats.players.list;
             renderPlayers(stats.players.list);
@@ -1545,6 +1825,15 @@ async function refreshAll() {
       } catch (e) {
         // Admin stats failed (unauthorized or key missing)
       }
+
+      // 2b. Fetch Moderation & Reports Analytics (accessible to moderator+)
+      try {
+        var modRes = await api('GET', '/api/admin/moderation-stats');
+        if (modRes && modRes.stats) {
+          state.cachedModStats = modRes.stats;
+          renderModerationStats(modRes.stats);
+        }
+      } catch (e) {}
 
       // 3. Fetch active bans & mutes
       try {
@@ -1569,29 +1858,104 @@ async function refreshAll() {
         }
       } catch (e) {}
 
-      // 5. Fetch Promos
-      try {
-        var pData = await api('GET', '/api/admin/promos');
-        if (Array.isArray(pData)) {
-          state.cachedPromos = pData;
-          renderPromos(pData);
-        }
-      } catch (e) {}
+      // 5. Fetch Promos & Logs (admin+)
+      if (!state.staffRole || roleLevel(state.staffRole) >= 2) {
+        try {
+          var pData = await api('GET', '/api/admin/promos');
+          if (Array.isArray(pData)) {
+            state.cachedPromos = pData;
+            renderPromos(pData);
+          }
+        } catch (e) {}
 
-      // 6. Fetch Logs
-      try {
-        var lData = await api('GET', '/api/admin/logs?limit=50');
-        if (Array.isArray(lData)) {
-          state.cachedLogs = lData;
-          renderLogs(lData);
-        }
-      } catch (e) {}
+        try {
+          var lData = await api('GET', '/api/admin/logs?limit=50');
+          if (Array.isArray(lData)) {
+            state.cachedLogs = lData;
+            renderLogs(lData);
+          }
+        } catch (e) {}
+      }
     }
 
   } catch (err) {
     console.warn('Refresh error:', err);
   } finally {
     state.isRefreshing = false;
+  }
+}
+
+function renderModerationStats(s) {
+  if (!s) return;
+  document.getElementById('modStatTotalBans').textContent = s.total_bans || 0;
+  document.getElementById('modStatPermBans').textContent = 'Перманентних: ' + (s.permanent_bans || 0);
+  document.getElementById('modStatActiveBans').textContent = s.active_bans || 0;
+  document.getElementById('modStatEndedBans').textContent = 'Розбанено / минуло: ' + (s.expired_or_unbanned || 0);
+  document.getElementById('modStatActiveMutes').textContent = s.active_mutes || 0;
+  document.getElementById('modStatMutesKicksSub').textContent = 'Всього мутів: ' + (s.total_mutes || 0) + ' • Кіків: ' + (s.total_kicks || 0);
+  document.getElementById('modStatReportsTotal').textContent = s.reports_total || 0;
+  document.getElementById('modStatReportsSub').textContent = 'Відкриті: ' + (s.reports_open || 0) + ' • Вирішені: ' + (s.reports_resolved || 0);
+  document.getElementById('modStatTicketsTotal').textContent = s.tickets_total || 0;
+  document.getElementById('modStatTicketsSub').textContent = 'Нові: ' + (s.tickets_open || 0) + ' • В роботі: ' + (s.tickets_in_progress || 0);
+
+  // 7-day chart
+  var chartEl = document.getElementById('modActivityChart');
+  if (chartEl && Array.isArray(s.daily_activity)) {
+    var maxVal = 1;
+    s.daily_activity.forEach(function(d) {
+      if (d.bans > maxVal) maxVal = d.bans;
+      if (d.reports > maxVal) maxVal = d.reports;
+    });
+    chartEl.innerHTML = s.daily_activity.map(function(d) {
+      var bH = Math.max(4, Math.round((d.bans / maxVal) * 98));
+      var rH = Math.max(4, Math.round((d.reports / maxVal) * 98));
+      return '<div class="bar-day" title="' + escapeHtml(d.label) + ': Банів ' + d.bans + ', Скарг ' + d.reports + '">' +
+        '<div class="bar-pair">' +
+          '<div class="bar-col bans" style="height:' + bH + 'px"></div>' +
+          '<div class="bar-col reports" style="height:' + rH + 'px"></div>' +
+        '</div>' +
+        '<div class="bar-label">' + escapeHtml(d.label) + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  // Top moderators table
+  var modBody = document.getElementById('topModeratorsBody');
+  if (modBody) {
+    if (!s.top_moderators || !s.top_moderators.length) {
+      modBody.innerHTML = '<tr><td colspan="4" class="empty-state" style="padding:18px;">Ще немає історії покарань</td></tr>';
+    } else {
+      modBody.innerHTML = s.top_moderators.map(function(m) {
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(m.moderator) + '</strong></td>' +
+          '<td><span class="tag tag-rose">' + m.bans + '</span></td>' +
+          '<td><span class="tag tag-amber">' + m.mutes + '</span></td>' +
+          '<td><span class="tag tag-green">' + m.total + '</span></td>' +
+        '</tr>';
+      }).join('');
+    }
+  }
+
+  // Ban history table
+  var histBody = document.getElementById('banHistoryBody');
+  if (histBody) {
+    if (!s.recent_bans || !s.recent_bans.length) {
+      histBody.innerHTML = '<tr><td colspan="6" class="empty-state">Історія банів порожня</td></tr>';
+    } else {
+      histBody.innerHTML = s.recent_bans.map(function(b) {
+        var statusTag = b.active
+          ? '<span class="tag tag-rose">Активний</span>'
+          : (b.unbanned_by ? '<span class="tag tag-green">Розбанив: ' + escapeHtml(b.unbanned_by) + '</span>' : '<span class="tag tag-gray">Термін минув</span>');
+        return '<tr>' +
+          '<td><span class="tag tag-gray">#' + b.id + '</span></td>' +
+          '<td><strong>' + escapeHtml(b.player_name) + '</strong></td>' +
+          '<td>' + escapeHtml(b.reason) + '</td>' +
+          '<td>' + escapeHtml(b.banned_by) + '</td>' +
+          '<td style="color:var(--text-muted);">' + formatTime(b.banned_at) + '</td>' +
+          '<td>' + statusTag + '</td>' +
+        '</tr>';
+      }).join('');
+    }
   }
 }
 
@@ -1675,8 +2039,13 @@ function renderMutes(mutes) {
 // Render Tickets
 function renderTickets(tickets) {
   var tbody = document.getElementById('ticketsTableBody');
-  var filter = document.getElementById('ticketFilterStatus').value;
-  var filtered = filter ? tickets.filter(t => t.status === filter) : tickets;
+  var statusFilter = document.getElementById('ticketFilterStatus').value;
+  var typeFilter = document.getElementById('ticketFilterType') ? document.getElementById('ticketFilterType').value : '';
+  var filtered = (tickets || []).filter(function(t) {
+    var okStatus = !statusFilter || t.status === statusFilter;
+    var okType = !typeFilter || (t.ticket_type || '').toLowerCase() === typeFilter.toLowerCase();
+    return okStatus && okType;
+  });
 
   if (!filtered.length) {
     tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Немає тікетів у цій категорії</td></tr>';
@@ -1685,10 +2054,11 @@ function renderTickets(tickets) {
 
   tbody.innerHTML = filtered.map(function(t) {
     var tagClass = t.status === 'нова' ? 'tag-rose' : t.status === 'в роботі' ? 'tag-amber' : 'tag-green';
+    var typeTagClass = (t.ticket_type || '').toLowerCase() === 'скарга' ? 'tag-rose' : 'tag-blue';
     return '<tr>' +
       '<td><span class="tag tag-gray">#' + t.id + '</span></td>' +
       '<td><strong>' + escapeHtml(t.player) + '</strong></td>' +
-      '<td><span class="tag tag-blue">' + escapeHtml(t.ticket_type || 'Запит') + '</span></td>' +
+      '<td><span class="tag ' + typeTagClass + '">' + escapeHtml(t.ticket_type || 'Запит') + '</span></td>' +
       '<td>' + escapeHtml(t.subject) + '</td>' +
       '<td><span class="tag ' + tagClass + '">' + escapeHtml(t.status) + '</span></td>' +
       '<td>' + formatTime(t.created_at) + '</td>' +
@@ -2066,6 +2436,9 @@ document.getElementById('btnNewTestTicket').onclick = async function() {
 document.getElementById('playerSearch').oninput = () => renderPlayers(state.cachedPlayers);
 document.getElementById('logSearch').oninput = () => renderLogs(state.cachedLogs);
 document.getElementById('ticketFilterStatus').onchange = () => renderTickets(state.cachedTickets);
+if (document.getElementById('ticketFilterType')) {
+  document.getElementById('ticketFilterType').onchange = () => renderTickets(state.cachedTickets);
+}
 
 // CSV Export for logs
 document.getElementById('btnExportLogs').onclick = function() {
@@ -2084,7 +2457,7 @@ document.getElementById('btnExportLogs').onclick = function() {
   URL.revokeObjectURL(url);
 };
 
-// ADMIN_KEY Modal Management
+// Staff Login & ADMIN_KEY Modal Management
 window.openKeyModal = function() {
   document.getElementById('inputModalKey').value = state.adminKey;
   document.getElementById('keyModal').classList.add('open');
@@ -2093,6 +2466,56 @@ window.closeKeyModal = function() {
   document.getElementById('keyModal').classList.remove('open');
 };
 document.getElementById('keyBadge').onclick = openKeyModal;
+
+window.clearAdminAuth = function() {
+  state.adminKey = '';
+  state.sessionToken = '';
+  localStorage.removeItem('pv_admin_key');
+  localStorage.removeItem('pv_session');
+  localStorage.removeItem('pv_account');
+  applyRolePermissions('', '');
+  updateKeyBadge(false);
+  closeKeyModal();
+  showToast('Ви вийшли з адмін-сесії', 'info');
+};
+
+document.getElementById('btnStaffEmailLogin').onclick = async function() {
+  var email = document.getElementById('inputModalEmail').value.trim();
+  var password = document.getElementById('inputModalPassword').value;
+  if (!email || !password) {
+    showToast('Введіть email та пароль', 'error');
+    return;
+  }
+  try {
+    var res = await fetch(getApiBase() + '/api/account/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    });
+    var data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast((data && data.error) || 'Невірний email або пароль', 'error');
+      return;
+    }
+    var role = (data.account && data.account.role) || 'player';
+    if (roleLevel(role) < 1) {
+      showToast('У вашого акаунту роль «Гравець» — немає доступу до адмін-панелі', 'error');
+      return;
+    }
+    state.adminKey = '';
+    localStorage.removeItem('pv_admin_key');
+    state.sessionToken = data.session_token || '';
+    localStorage.setItem('pv_session', state.sessionToken);
+    localStorage.setItem('pv_account', JSON.stringify(data.account));
+    applyRolePermissions(role, data.account.username);
+    updateKeyBadge(true);
+    closeKeyModal();
+    showToast('Успішний вхід! Ваша роль: ' + role, 'success');
+    refreshAll();
+  } catch (err) {
+    showToast('Помилка входу: ' + err.message, 'error');
+  }
+};
 
 document.getElementById('btnSaveModalKey').onclick = function() {
   var key = document.getElementById('inputModalKey').value.trim();
@@ -2133,7 +2556,22 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('cfgApiBase').value = state.apiBase;
   document.getElementById('cfgAdminKey').value = state.adminKey;
   document.getElementById('curApiBaseLabel').textContent = getApiBase();
-  updateKeyBadge(!!state.adminKey);
+  updateKeyBadge(!!(state.adminKey || state.sessionToken));
+
+  var cabLink = document.getElementById('btnBackToCabinet');
+  if (cabLink && (window.location.hostname === 'pixel-village.online' || window.location.hostname === 'www.pixel-village.online')) {
+    cabLink.href = '/cabinet';
+  }
+
+  try {
+    var savedAcc = localStorage.getItem('pv_account');
+    if (savedAcc) {
+      var parsed = JSON.parse(savedAcc);
+      if (parsed && parsed.role) {
+        applyRolePermissions(parsed.role, parsed.username || '');
+      }
+    }
+  } catch (e) {}
 
   // Load version
   fetch(getApiBase() + '/api/version')
@@ -2404,53 +2842,60 @@ async function deleteUpdateSubmit(id) {
   }
 }
 
-// ==================== АКАУНТИ ГРАВЦІВ ====================
+// ==================== АКАУНТИ ГРАВЦІВ ТА РОЛІ ====================
 var cachedAccounts = [];
 
 async function loadAdminAccounts() {
   var tbody = document.getElementById('accountsTableBody');
-  if (!state.adminKey) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Потрібен ADMIN_KEY для перегляду акаунтів</td></tr>';
+  if (!state.adminKey && !state.sessionToken) {
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Увійдіть в адмінку для перегляду акаунтів</td></tr>';
     return;
   }
   try {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Завантаження акаунтів...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Завантаження акаунтів...</td></tr>';
     var res = await api('GET', '/api/admin/accounts?limit=200');
     if (res && res.accounts) {
       cachedAccounts = res.accounts;
       if (document.getElementById('badgeAccounts')) {
         document.getElementById('badgeAccounts').textContent = cachedAccounts.length;
       }
-      renderAccountsTable(cachedAccounts);
+      filterAccountsTable();
     } else {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Не вдалося завантажити список акаунтів</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Не вдалося завантажити список акаунтів</td></tr>';
     }
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Помилка: ' + escapeHtml(e.message) + '</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Помилка: ' + escapeHtml(e.message) + '</td></tr>';
   }
 }
 
 function renderAccountsTable(accounts) {
   var tbody = document.getElementById('accountsTableBody');
   if (!accounts || accounts.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Немає зареєстрованих акаунтів</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Немає зареєстрованих акаунтів</td></tr>';
     return;
   }
+  var canManageRoles = state.adminKey || state.staffRole === 'owner';
   tbody.innerHTML = accounts.map(function(acc) {
     var lastLoginDate = acc.last_login ? new Date(acc.last_login * 1000).toLocaleString('uk-UA') : 'Ніколи';
     var emailSafe = escapeHtml(acc.email);
     var userSafe = escapeHtml(acc.username);
+    var accRole = acc.role || 'player';
+    var roleBtn = canManageRoles
+      ? '<button class="btn btn-sm" style="padding:4px 8px;font-size:12px;background:rgba(168,85,247,0.15);color:#d8b4fe;border:1px solid rgba(168,85,247,0.35);margin-right:6px;" onclick="openRoleModal(\'' + emailSafe + '\', \'' + escapeHtml(accRole) + '\')">🎭 Роль</button>'
+      : '';
     return '<tr>' +
       '<td><span style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">#' + acc.id + '</span></td>' +
       '<td><b style="color:var(--accent-blue);font-family:var(--font-mono);font-size:13px;">' + emailSafe + '</b></td>' +
       '<td><span style="font-weight:600;">' + userSafe + '</span></td>' +
+      '<td>' + roleBadgeHtml(accRole) + '</td>' +
       '<td><span style="color:var(--accent-amber);font-family:var(--font-mono);font-weight:700;">' + (acc.gold || 0) + ' 🪙</span></td>' +
       '<td><span style="font-family:var(--font-mono);">' + (acc.score || 0) + '</span></td>' +
       '<td><span style="font-family:var(--font-mono);">' + (acc.fish || 0) + ' 🐟</span></td>' +
       '<td><span style="font-family:var(--font-mono);">' + (acc.houses || 0) + ' 🏠</span></td>' +
       '<td><span style="font-size:12px;color:var(--text-muted);">' + lastLoginDate + '</span></td>' +
       '<td style="text-align:right;">' +
-        '<button class="btn btn-sm" style="padding:4px 8px;font-size:12px;background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.3);" onclick="openResetPasswordModal(\'' + emailSafe + '\')">🔑 Скинути пароль</button>' +
+        roleBtn +
+        '<button class="btn btn-sm" style="padding:4px 8px;font-size:12px;background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.3);" onclick="openResetPasswordModal(\'' + emailSafe + '\')">🔑 Пароль</button>' +
       '</td>' +
     '</tr>';
   }).join('');
@@ -2458,12 +2903,12 @@ function renderAccountsTable(accounts) {
 
 function filterAccountsTable() {
   var q = (document.getElementById('accountSearchInput').value || '').toLowerCase().trim();
-  if (!q) {
-    renderAccountsTable(cachedAccounts);
-    return;
-  }
+  var rFilter = document.getElementById('accountRoleFilter') ? document.getElementById('accountRoleFilter').value : '';
   var filtered = cachedAccounts.filter(function(a) {
-    return (a.email && a.email.toLowerCase().includes(q)) || (a.username && a.username.toLowerCase().includes(q));
+    var matchQuery = !q || (a.email && a.email.toLowerCase().includes(q)) || (a.username && a.username.toLowerCase().includes(q));
+    var accRole = (a.role || 'player').toLowerCase();
+    var matchRole = !rFilter || (rFilter === 'staff' ? accRole !== 'player' : accRole === rFilter);
+    return matchQuery && matchRole;
   });
   renderAccountsTable(filtered);
 }
@@ -2471,11 +2916,39 @@ function filterAccountsTable() {
 function openResetPasswordModal(email) {
   document.getElementById('resetAccEmail').value = email;
   document.getElementById('resetAccNewPass').value = '';
-  document.getElementById('resetPasswordModal').classList.add('active');
+  document.getElementById('resetPasswordModal').classList.add('open');
 }
 
 function closeResetPasswordModal() {
-  document.getElementById('resetPasswordModal').classList.remove('active');
+  document.getElementById('resetPasswordModal').classList.remove('open');
+}
+
+function openRoleModal(email, currentRole) {
+  document.getElementById('roleAccEmail').value = email;
+  document.getElementById('roleAccSelect').value = currentRole || 'player';
+  document.getElementById('roleModal').classList.add('open');
+}
+
+function closeRoleModal() {
+  document.getElementById('roleModal').classList.remove('open');
+}
+
+async function submitSetRole(e) {
+  e.preventDefault();
+  var email = document.getElementById('roleAccEmail').value;
+  var role = document.getElementById('roleAccSelect').value;
+  try {
+    var res = await api('POST', '/api/admin/account/set-role', { email: email, role: role });
+    if (res && res.success) {
+      showToast('Роль для ' + email + ' змінено на ' + role, 'success');
+      closeRoleModal();
+      await loadAdminAccounts();
+    } else {
+      showToast((res && res.error) || 'Не вдалося оновити роль', 'error');
+    }
+  } catch (err) {
+    showToast('Помилка: ' + err.message, 'error');
+  }
 }
 
 async function submitResetPassword(e) {

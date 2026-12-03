@@ -3,7 +3,54 @@ use sqlx::{SqlitePool, Row};
 use serde::{Serialize, Deserialize};
 use sha2::{Digest, Sha256};
 use rand::Rng;
-use shared::AccountData;
+use shared::{AccountData, Ban, Mute};
+
+pub fn configured_owner_emails() -> Vec<String> {
+    let mut out = Vec::new();
+    for var in ["OWNER_EMAIL", "OWNER_EMAILS"] {
+        if let Ok(val) = std::env::var(var) {
+            for part in val.split(',') {
+                let e = part.trim().to_lowercase();
+                if !e.is_empty() && !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn is_owner_email(email: &str) -> bool {
+    let e = email.trim().to_lowercase();
+    configured_owner_emails().iter().any(|o| o == &e)
+}
+
+pub fn normalize_role(raw: &str) -> &'static str {
+    match raw.trim().to_lowercase().as_str() {
+        "owner" => "owner",
+        "developer" | "dev" => "developer",
+        "admin" => "admin",
+        "moderator" | "mod" => "moderator",
+        _ => "player",
+    }
+}
+
+pub fn is_valid_role(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_lowercase().as_str(),
+        "player" | "moderator" | "admin" | "developer" | "owner"
+    )
+}
+
+pub fn role_level(role: &str) -> u8 {
+    match normalize_role(role) {
+        "owner" => 4,
+        "developer" => 3,
+        "admin" => 2,
+        "moderator" => 1,
+        _ => 0,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdminLog {
@@ -136,6 +183,7 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
             username TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             firebase_uid TEXT,
+            role TEXT NOT NULL DEFAULT 'player',
             gold INTEGER NOT NULL DEFAULT 0,
             score INTEGER NOT NULL DEFAULT 0,
             fish INTEGER NOT NULL DEFAULT 0,
@@ -153,9 +201,73 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     .execute(&pool)
     .await?;
 
+    let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN role TEXT NOT NULL DEFAULT 'player'")
+        .execute(&pool)
+        .await;
+
     let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts(email)")
         .execute(&pool)
         .await;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+        )
+        "#
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_email ON sessions(email)")
+        .execute(&pool)
+        .await;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS bans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_name TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            banned_by TEXT NOT NULL,
+            banned_at INTEGER NOT NULL,
+            expires_at INTEGER,
+            active INTEGER NOT NULL DEFAULT 1,
+            unbanned_at INTEGER,
+            unbanned_by TEXT
+        )
+        "#
+    )
+    .execute(&pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS mutes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_name TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            muted_by TEXT NOT NULL,
+            muted_at INTEGER NOT NULL,
+            expires_at INTEGER,
+            active INTEGER NOT NULL DEFAULT 1,
+            unmuted_at INTEGER,
+            unmuted_by TEXT
+        )
+        "#
+    )
+    .execute(&pool)
+    .await?;
+
+    for owner_email in configured_owner_emails() {
+        let _ = sqlx::query("UPDATE accounts SET role = 'owner' WHERE email = ?")
+            .bind(&owner_email)
+            .execute(&pool)
+            .await;
+    }
 
     sqlx::query(
         r#"
@@ -569,12 +681,51 @@ pub struct AccountAdminView {
     pub id: i64,
     pub email: String,
     pub username: String,
+    pub role: String,
     pub gold: i64,
     pub score: i64,
     pub fish: i64,
     pub houses: i64,
     pub created_at: i64,
     pub last_login: i64,
+}
+
+fn account_from_row(row: &sqlx::sqlite::SqliteRow) -> AccountData {
+    let email: String = row.get("email");
+    let username: String = row.get("username");
+    let raw_role: String = row.try_get("role").unwrap_or_else(|_| "player".to_string());
+    let role = if is_owner_email(&email) {
+        "owner".to_string()
+    } else {
+        normalize_role(&raw_role).to_string()
+    };
+    let gold: i64 = row.get("gold");
+    let score: i64 = row.get("score");
+    let fish: i64 = row.get("fish");
+    let big_fish: f64 = row.get("big_fish");
+    let inv_str: String = row.get("inventory");
+    let tools_str: String = row.get("tools");
+    let houses: i64 = row.get("houses");
+    let x: f64 = row.get("last_x");
+    let y: f64 = row.get("last_y");
+
+    let inventory: Vec<u32> = serde_json::from_str(&inv_str).unwrap_or_default();
+    let tools: Vec<i32> = serde_json::from_str(&tools_str).unwrap_or_default();
+
+    AccountData {
+        email,
+        username,
+        role,
+        gold: gold.max(0) as u32,
+        score: score.max(0) as u32,
+        fish: fish.max(0) as u32,
+        big_fish: big_fish as f32,
+        inventory,
+        tools,
+        houses: houses.max(0) as u32,
+        x: x as f32,
+        y: y as f32,
+    }
 }
 
 pub async fn register_account(
@@ -615,18 +766,20 @@ pub async fn register_account(
 
     let password_hash = hash_password(password);
     let now = chrono::Utc::now().timestamp();
+    let role = if is_owner_email(&email) { "owner" } else { "player" }.to_string();
 
     let res = sqlx::query(
         r#"
         INSERT INTO accounts (
-            email, username, password_hash, gold, score, fish, big_fish,
+            email, username, password_hash, role, gold, score, fish, big_fish,
             inventory, tools, houses, last_x, last_y, created_at, last_login
-        ) VALUES (?, ?, ?, 0, 0, 0, 0.0, '[]', '[]', 0, 20.5, 20.5, ?, ?)
+        ) VALUES (?, ?, ?, ?, 0, 0, 0, 0.0, '[]', '[]', 0, 20.5, 20.5, ?, ?)
         "#
     )
     .bind(&email)
     .bind(&username)
     .bind(&password_hash)
+    .bind(&role)
     .bind(now)
     .bind(now)
     .execute(pool)
@@ -640,6 +793,7 @@ pub async fn register_account(
     Ok(AccountData {
         email,
         username,
+        role,
         gold: 0,
         score: 0,
         fish: 0,
@@ -661,8 +815,8 @@ pub async fn login_account(
 
     let row = sqlx::query(
         r#"
-        SELECT email, username, password_hash, gold, score, fish, big_fish,
-               inventory, tools, houses, last_x, last_y
+        SELECT email, username, password_hash, COALESCE(role, 'player') as role,
+               gold, score, fish, big_fish, inventory, tools, houses, last_x, last_y
         FROM accounts WHERE email = ?
         "#
     )
@@ -682,39 +836,21 @@ pub async fn login_account(
     }
 
     let now = chrono::Utc::now().timestamp();
-    let _ = sqlx::query("UPDATE accounts SET last_login = ? WHERE email = ?")
-        .bind(now)
-        .bind(&email)
-        .execute(pool)
-        .await;
+    if is_owner_email(&email) {
+        let _ = sqlx::query("UPDATE accounts SET last_login = ?, role = 'owner' WHERE email = ?")
+            .bind(now)
+            .bind(&email)
+            .execute(pool)
+            .await;
+    } else {
+        let _ = sqlx::query("UPDATE accounts SET last_login = ? WHERE email = ?")
+            .bind(now)
+            .bind(&email)
+            .execute(pool)
+            .await;
+    }
 
-    let username: String = row.get("username");
-    let gold: i64 = row.get("gold");
-    let score: i64 = row.get("score");
-    let fish: i64 = row.get("fish");
-    let big_fish: f64 = row.get("big_fish");
-    let inv_str: String = row.get("inventory");
-    let tools_str: String = row.get("tools");
-    let houses: i64 = row.get("houses");
-    let x: f64 = row.get("last_x");
-    let y: f64 = row.get("last_y");
-
-    let inventory: Vec<u32> = serde_json::from_str(&inv_str).unwrap_or_default();
-    let tools: Vec<i32> = serde_json::from_str(&tools_str).unwrap_or_default();
-
-    Ok(AccountData {
-        email,
-        username,
-        gold: gold.max(0) as u32,
-        score: score.max(0) as u32,
-        fish: fish.max(0) as u32,
-        big_fish: big_fish as f32,
-        inventory,
-        tools,
-        houses: houses.max(0) as u32,
-        x: x as f32,
-        y: y as f32,
-    })
+    Ok(account_from_row(&row))
 }
 
 pub async fn save_account_data(
@@ -771,7 +907,7 @@ pub async fn admin_list_accounts(
 ) -> Result<Vec<AccountAdminView>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
-        SELECT id, email, username, gold, score, fish, houses, created_at, last_login
+        SELECT id, email, username, COALESCE(role, 'player') as role, gold, score, fish, houses, created_at, last_login
         FROM accounts
         ORDER BY last_login DESC
         LIMIT ?
@@ -787,6 +923,7 @@ pub async fn admin_list_accounts(
             id: row.get("id"),
             email: row.get("email"),
             username: row.get("username"),
+            role: normalize_role(&row.get::<String, _>("role")).to_string(),
             gold: row.get("gold"),
             score: row.get("score"),
             fish: row.get("fish"),
@@ -883,7 +1020,7 @@ pub async fn google_login_account(
 
     let existing = sqlx::query(
         r#"
-        SELECT email, username, gold, score, fish, big_fish,
+        SELECT email, username, COALESCE(role, 'player') as role, gold, score, fish, big_fish,
                inventory, tools, houses, last_x, last_y
         FROM accounts WHERE email = ?
         "#
@@ -896,60 +1033,44 @@ pub async fn google_login_account(
     let now = chrono::Utc::now().timestamp();
 
     if let Some(row) = existing {
-        // Update firebase_uid and last_login
-        let _ = sqlx::query("UPDATE accounts SET firebase_uid = ?, last_login = ? WHERE email = ?")
-            .bind(firebase_uid)
-            .bind(now)
-            .bind(&email)
-            .execute(pool)
-            .await;
+        if is_owner_email(&email) {
+            let _ = sqlx::query("UPDATE accounts SET firebase_uid = ?, last_login = ?, role = 'owner' WHERE email = ?")
+                .bind(firebase_uid)
+                .bind(now)
+                .bind(&email)
+                .execute(pool)
+                .await;
+        } else {
+            let _ = sqlx::query("UPDATE accounts SET firebase_uid = ?, last_login = ? WHERE email = ?")
+                .bind(firebase_uid)
+                .bind(now)
+                .bind(&email)
+                .execute(pool)
+                .await;
+        }
 
-        let uname: String = row.get("username");
-        let gold: i64 = row.get("gold");
-        let score: i64 = row.get("score");
-        let fish: i64 = row.get("fish");
-        let big_fish: f64 = row.get("big_fish");
-        let inv_str: String = row.get("inventory");
-        let tools_str: String = row.get("tools");
-        let houses: i64 = row.get("houses");
-        let x: f64 = row.get("last_x");
-        let y: f64 = row.get("last_y");
-
-        let inventory: Vec<u32> = serde_json::from_str(&inv_str).unwrap_or_default();
-        let tools: Vec<i32> = serde_json::from_str(&tools_str).unwrap_or_default();
-
-        Ok(AccountData {
-            email,
-            username: uname,
-            gold: gold.max(0) as u32,
-            score: score.max(0) as u32,
-            fish: fish.max(0) as u32,
-            big_fish: big_fish as f32,
-            inventory,
-            tools,
-            houses: houses.max(0) as u32,
-            x: x as f32,
-            y: y as f32,
-        })
+        Ok(account_from_row(&row))
     } else {
         // Create new account via Google
         let mut random_pwd = [0u8; 16];
         rand::thread_rng().fill(&mut random_pwd);
         let random_pwd_str = hex::encode(random_pwd);
         let password_hash = hash_password(&random_pwd_str);
+        let role = if is_owner_email(&email) { "owner" } else { "player" }.to_string();
 
         sqlx::query(
             r#"
             INSERT INTO accounts (
-                email, username, password_hash, firebase_uid, gold, score, fish, big_fish,
+                email, username, password_hash, firebase_uid, role, gold, score, fish, big_fish,
                 inventory, tools, houses, last_x, last_y, created_at, last_login
-            ) VALUES (?, ?, ?, ?, 0, 0, 0, 0.0, '[]', '[]', 0, 20.5, 20.5, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0.0, '[]', '[]', 0, 20.5, 20.5, ?, ?)
             "#
         )
         .bind(&email)
         .bind(&username)
         .bind(&password_hash)
         .bind(firebase_uid)
+        .bind(&role)
         .bind(now)
         .bind(now)
         .execute(pool)
@@ -959,6 +1080,7 @@ pub async fn google_login_account(
         Ok(AccountData {
             email,
             username,
+            role,
             gold: 0,
             score: 0,
             fish: 0,
@@ -1015,7 +1137,7 @@ pub async fn login_with_code(pool: &SqlitePool, code: &str) -> Result<AccountDat
 
     let acc_row = sqlx::query(
         r#"
-        SELECT email, username, gold, score, fish, big_fish,
+        SELECT email, username, COALESCE(role, 'player') as role, gold, score, fish, big_fish,
                inventory, tools, houses, last_x, last_y
         FROM accounts WHERE email = ?
         "#
@@ -1028,18 +1150,18 @@ pub async fn login_with_code(pool: &SqlitePool, code: &str) -> Result<AccountDat
     let acc_row = match acc_row {
         Some(r) => r,
         None => {
-            // Якщо запис акаунту ще не був створений (наприклад, збій під час Google авторизації),
-            // створюємо його автоматично зараз, щоб гравець гарантовано міг увійти!
             let prefix: String = email.chars().take_while(|&c| c != '@').take(12).collect();
             let default_username = if prefix.len() >= 2 { prefix } else { "Player".to_string() };
+            let role = if is_owner_email(&email) { "owner" } else { "player" }.to_string();
             let _ = sqlx::query(
                 r#"
-                INSERT INTO accounts (email, username, password_hash, gold, score, fish, big_fish, inventory, tools, houses, last_x, last_y, created_at, last_login)
-                VALUES (?, ?, '', 0, 0, 0, 0.0, '[]', '[]', 0, 0.0, 0.0, ?, ?)
+                INSERT INTO accounts (email, username, password_hash, role, gold, score, fish, big_fish, inventory, tools, houses, last_x, last_y, created_at, last_login)
+                VALUES (?, ?, '', ?, 0, 0, 0, 0.0, '[]', '[]', 0, 0.0, 0.0, ?, ?)
                 "#
             )
             .bind(&email)
             .bind(&default_username)
+            .bind(&role)
             .bind(now)
             .bind(now)
             .execute(pool)
@@ -1048,6 +1170,7 @@ pub async fn login_with_code(pool: &SqlitePool, code: &str) -> Result<AccountDat
             return Ok(AccountData {
                 email,
                 username: default_username,
+                role,
                 gold: 0,
                 score: 0,
                 fish: 0,
@@ -1061,31 +1184,437 @@ pub async fn login_with_code(pool: &SqlitePool, code: &str) -> Result<AccountDat
         }
     };
 
-    let username: String = acc_row.get("username");
-    let gold: i64 = acc_row.get("gold");
-    let score: i64 = acc_row.get("score");
-    let fish: i64 = acc_row.get("fish");
-    let big_fish: f64 = acc_row.get("big_fish");
-    let inv_str: String = acc_row.get("inventory");
-    let tools_str: String = acc_row.get("tools");
-    let houses: i64 = acc_row.get("houses");
-    let x: f64 = acc_row.get("last_x");
-    let y: f64 = acc_row.get("last_y");
+    Ok(account_from_row(&acc_row))
+}
 
-    let inventory: Vec<u32> = serde_json::from_str(&inv_str).unwrap_or_default();
-    let tools: Vec<i32> = serde_json::from_str(&tools_str).unwrap_or_default();
+// ---------------------------------------------------------
+// Сесії, Ролі та Модераційна Статистика
+// ---------------------------------------------------------
 
-    Ok(AccountData {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionUser {
+    pub email: String,
+    pub username: String,
+    pub role: String,
+}
+
+pub async fn create_session(pool: &SqlitePool, email: &str) -> Result<String, sqlx::Error> {
+    let email = email.trim().to_lowercase();
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill(&mut bytes);
+    let token = hex::encode(bytes);
+    let now = chrono::Utc::now().timestamp();
+    let expires_at = now + 7 * 24 * 3600; // 7 днів
+
+    // Очистити прострочені сесії для підтримки чистоти БД
+    let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
+        .bind(now)
+        .execute(pool)
+        .await;
+
+    sqlx::query("INSERT INTO sessions (token, email, created_at, expires_at) VALUES (?, ?, ?, ?)")
+        .bind(&token)
+        .bind(&email)
+        .bind(now)
+        .bind(expires_at)
+        .execute(pool)
+        .await?;
+
+    Ok(token)
+}
+
+pub async fn get_session_user(pool: &SqlitePool, token: &str) -> Result<Option<SessionUser>, sqlx::Error> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let row = sqlx::query(
+        r#"
+        SELECT s.email, s.expires_at, a.username, COALESCE(a.role, 'player') as role
+        FROM sessions s
+        JOIN accounts a ON a.email = s.email
+        WHERE s.token = ?
+        "#
+    )
+    .bind(token)
+    .fetch_optional(pool)
+    .await?;
+
+    let Some(r) = row else {
+        return Ok(None);
+    };
+
+    let expires_at: i64 = r.get("expires_at");
+    if expires_at < now {
+        let _ = sqlx::query("DELETE FROM sessions WHERE token = ?")
+            .bind(token)
+            .execute(pool)
+            .await;
+        return Ok(None);
+    }
+
+    let email: String = r.get("email");
+    let username: String = r.get("username");
+    let raw_role: String = r.get("role");
+    let role = if is_owner_email(&email) {
+        "owner".to_string()
+    } else {
+        normalize_role(&raw_role).to_string()
+    };
+
+    Ok(Some(SessionUser {
         email,
         username,
-        gold: gold.max(0) as u32,
-        score: score.max(0) as u32,
-        fish: fish.max(0) as u32,
-        big_fish: big_fish as f32,
-        inventory,
-        tools,
-        houses: houses.max(0) as u32,
-        x: x as f32,
-        y: y as f32,
+        role,
+    }))
+}
+
+pub async fn delete_session(pool: &SqlitePool, token: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM sessions WHERE token = ?")
+        .bind(token.trim())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_account_role(
+    pool: &SqlitePool,
+    email: &str,
+    new_role: &str,
+) -> Result<bool, String> {
+    if !is_valid_role(new_role) {
+        return Err("Невідома роль. Доступні: player, moderator, admin, developer, owner".to_string());
+    }
+    let email = email.trim().to_lowercase();
+    let normalized = normalize_role(new_role);
+
+    let res = sqlx::query("UPDATE accounts SET role = ? WHERE email = ?")
+        .bind(normalized)
+        .bind(&email)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Помилка БД: {}", e))?;
+
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn record_ban(pool: &SqlitePool, ban: &Ban) -> Result<(), sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    // Деактивувати попередні активні бани цього гравця
+    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE player_name = ? AND active = 1")
+        .bind(now)
+        .bind(&ban.banned_by)
+        .bind(&ban.player_name)
+        .execute(pool)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO bans (player_name, reason, banned_by, banned_at, expires_at, active) VALUES (?, ?, ?, ?, ?, 1)"
+    )
+    .bind(&ban.player_name)
+    .bind(&ban.reason)
+    .bind(&ban.banned_by)
+    .bind(ban.banned_at)
+    .bind(ban.expires_at)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn deactivate_ban(pool: &SqlitePool, player_name: &str, unbanned_by: &str) -> Result<(), sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE player_name = ? AND active = 1")
+        .bind(now)
+        .bind(unbanned_by)
+        .bind(player_name)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn load_active_bans(pool: &SqlitePool) -> Result<Vec<Ban>, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let _ = sqlx::query("UPDATE bans SET active = 0 WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await;
+
+    let rows = sqlx::query(
+        "SELECT player_name, reason, banned_at, expires_at, banned_by FROM bans WHERE active = 1 ORDER BY id DESC"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| Ban {
+            player_name: r.get("player_name"),
+            reason: r.get("reason"),
+            banned_at: r.get("banned_at"),
+            expires_at: r.get("expires_at"),
+            banned_by: r.get("banned_by"),
+        })
+        .collect())
+}
+
+pub async fn record_mute(pool: &SqlitePool, mute: &Mute) -> Result<(), sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE player_name = ? AND active = 1")
+        .bind(now)
+        .bind(&mute.muted_by)
+        .bind(&mute.player_name)
+        .execute(pool)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO mutes (player_name, reason, muted_by, muted_at, expires_at, active) VALUES (?, ?, ?, ?, ?, 1)"
+    )
+    .bind(&mute.player_name)
+    .bind(&mute.reason)
+    .bind(&mute.muted_by)
+    .bind(mute.muted_at)
+    .bind(mute.expires_at)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn deactivate_mute(pool: &SqlitePool, player_name: &str, unmuted_by: &str) -> Result<(), sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE player_name = ? AND active = 1")
+        .bind(now)
+        .bind(unmuted_by)
+        .bind(player_name)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn load_active_mutes(pool: &SqlitePool) -> Result<Vec<Mute>, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let _ = sqlx::query("UPDATE mutes SET active = 0 WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await;
+
+    let rows = sqlx::query(
+        "SELECT player_name, reason, muted_at, expires_at, muted_by FROM mutes WHERE active = 1 ORDER BY id DESC"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| Mute {
+            player_name: r.get("player_name"),
+            reason: r.get("reason"),
+            muted_at: r.get("muted_at"),
+            expires_at: r.get("expires_at"),
+            muted_by: r.get("muted_by"),
+        })
+        .collect())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BanHistoryEntry {
+    pub id: i64,
+    pub player_name: String,
+    pub reason: String,
+    pub banned_by: String,
+    pub banned_at: i64,
+    pub expires_at: Option<i64>,
+    pub active: bool,
+    pub unbanned_at: Option<i64>,
+    pub unbanned_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModeratorStatEntry {
+    pub moderator: String,
+    pub bans: i64,
+    pub mutes: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DailyActivityEntry {
+    pub label: String,
+    pub bans: i64,
+    pub reports: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModerationStats {
+    pub total_bans: i64,
+    pub active_bans: i64,
+    pub permanent_bans: i64,
+    pub expired_or_unbanned: i64,
+    pub total_mutes: i64,
+    pub active_mutes: i64,
+    pub total_kicks: i64,
+    pub tickets_total: i64,
+    pub tickets_open: i64,
+    pub tickets_in_progress: i64,
+    pub tickets_resolved: i64,
+    pub reports_total: i64,
+    pub reports_open: i64,
+    pub reports_resolved: i64,
+    pub recent_bans: Vec<BanHistoryEntry>,
+    pub recent_reports: Vec<Ticket>,
+    pub top_moderators: Vec<ModeratorStatEntry>,
+    pub daily_activity: Vec<DailyActivityEntry>,
+}
+
+pub async fn get_moderation_stats(pool: &SqlitePool) -> Result<ModerationStats, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let _ = sqlx::query("UPDATE bans SET active = 0 WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("UPDATE mutes SET active = 0 WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await;
+
+    let total_bans: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bans").fetch_one(pool).await.unwrap_or(0);
+    let active_bans: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bans WHERE active = 1").fetch_one(pool).await.unwrap_or(0);
+    let permanent_bans: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bans WHERE active = 1 AND expires_at IS NULL").fetch_one(pool).await.unwrap_or(0);
+    let expired_or_unbanned = (total_bans - active_bans).max(0);
+
+    let total_mutes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mutes").fetch_one(pool).await.unwrap_or(0);
+    let active_mutes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mutes WHERE active = 1").fetch_one(pool).await.unwrap_or(0);
+    let total_kicks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM admin_logs WHERE action LIKE 'Кік гравця%'").fetch_one(pool).await.unwrap_or(0);
+
+    let tickets_total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets").fetch_one(pool).await.unwrap_or(0);
+    let tickets_open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE status = 'нова'").fetch_one(pool).await.unwrap_or(0);
+    let tickets_in_progress: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE status = 'в роботі'").fetch_one(pool).await.unwrap_or(0);
+    let tickets_resolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE status IN ('вирішено', 'закрито')").fetch_one(pool).await.unwrap_or(0);
+
+    let reports_total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба')").fetch_one(pool).await.unwrap_or(0);
+    let reports_open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') AND status IN ('нова', 'в роботі')").fetch_one(pool).await.unwrap_or(0);
+    let reports_resolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') AND status IN ('вирішено', 'закрито')").fetch_one(pool).await.unwrap_or(0);
+
+    let ban_rows = sqlx::query(
+        "SELECT id, player_name, reason, banned_by, banned_at, expires_at, active, unbanned_at, unbanned_by FROM bans ORDER BY id DESC LIMIT 30"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let recent_bans = ban_rows
+        .iter()
+        .map(|r| BanHistoryEntry {
+            id: r.get("id"),
+            player_name: r.get("player_name"),
+            reason: r.get("reason"),
+            banned_by: r.get("banned_by"),
+            banned_at: r.get("banned_at"),
+            expires_at: r.get("expires_at"),
+            active: r.get::<i64, _>("active") == 1,
+            unbanned_at: r.get("unbanned_at"),
+            unbanned_by: r.get("unbanned_by"),
+        })
+        .collect();
+
+    let report_rows = sqlx::query(
+        "SELECT id, player, type, subject, message, status, created_at FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') ORDER BY id DESC LIMIT 20"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let recent_reports = report_rows
+        .iter()
+        .map(|r| Ticket {
+            id: r.get("id"),
+            player: r.get("player"),
+            ticket_type: r.get("type"),
+            subject: r.get("subject"),
+            message: r.get("message"),
+            status: r.get("status"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
+    // Підрахунок активності модераторів
+    let mut mod_map: std::collections::HashMap<String, (i64, i64)> = std::collections::HashMap::new();
+    let ban_mod_rows = sqlx::query("SELECT banned_by, COUNT(*) as cnt FROM bans GROUP BY banned_by")
+        .fetch_all(pool)
+        .await?;
+    for r in ban_mod_rows {
+        let name: String = r.get("banned_by");
+        let cnt: i64 = r.get("cnt");
+        mod_map.entry(name).or_insert((0, 0)).0 += cnt;
+    }
+    let mute_mod_rows = sqlx::query("SELECT muted_by, COUNT(*) as cnt FROM mutes GROUP BY muted_by")
+        .fetch_all(pool)
+        .await?;
+    for r in mute_mod_rows {
+        let name: String = r.get("muted_by");
+        let cnt: i64 = r.get("cnt");
+        mod_map.entry(name).or_insert((0, 0)).1 += cnt;
+    }
+    let mut top_moderators: Vec<ModeratorStatEntry> = mod_map
+        .into_iter()
+        .map(|(moderator, (bans, mutes))| ModeratorStatEntry {
+            moderator,
+            bans,
+            mutes,
+            total: bans + mutes,
+        })
+        .collect();
+    top_moderators.sort_by(|a, b| b.total.cmp(&a.total));
+    top_moderators.truncate(10);
+
+    // Активність за останні 7 днів
+    let mut daily_activity = Vec::with_capacity(7);
+    let today_start = now - (now % 86400);
+    for day_offset in (0..7).rev() {
+        let start = today_start - day_offset * 86400;
+        let end = start + 86400;
+        let day_dt = chrono::DateTime::from_timestamp(start, 0).unwrap_or_else(chrono::Utc::now);
+        let label = day_dt.format("%d.%m").to_string();
+
+        let bans_day: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bans WHERE banned_at >= ? AND banned_at < ?")
+            .bind(start)
+            .bind(end)
+            .fetch_one(pool)
+            .await
+            .unwrap_or(0);
+
+        let reports_day: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') AND created_at >= ? AND created_at < ?")
+            .bind(start)
+            .bind(end)
+            .fetch_one(pool)
+            .await
+            .unwrap_or(0);
+
+        daily_activity.push(DailyActivityEntry {
+            label,
+            bans: bans_day,
+            reports: reports_day,
+        });
+    }
+
+    Ok(ModerationStats {
+        total_bans,
+        active_bans,
+        permanent_bans,
+        expired_or_unbanned,
+        total_mutes,
+        active_mutes,
+        total_kicks,
+        tickets_total,
+        tickets_open,
+        tickets_in_progress,
+        tickets_resolved,
+        reports_total,
+        reports_open,
+        reports_resolved,
+        recent_bans,
+        recent_reports,
+        top_moderators,
+        daily_activity,
     })
 }

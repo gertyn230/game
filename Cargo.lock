@@ -1966,6 +1966,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.6.4",
+ "sha2",
  "signature",
  "spki",
  "subtle",
@@ -2164,10 +2165,13 @@ name = "server"
 version = "1.8.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "futures-util",
  "hex",
  "rand 0.8.8",
+ "reqwest",
+ "rsa",
  "serde",
  "serde_json",
  "sha2",

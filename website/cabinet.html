@@ -306,6 +306,58 @@ a:hover{text-decoration:underline}
 .online-pill.off { background: rgba(156,163,175,0.2); color: #9ca3af; }
 .online-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
+/* Role Badges & Staff Banner */
+.status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.status-row .online-pill { margin-top: 0; }
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+}
+.role-owner { background: rgba(255,200,61,0.18); color: #ffd666; border-color: rgba(255,200,61,0.45); box-shadow: 0 0 12px rgba(255,200,61,0.15); }
+.role-developer { background: rgba(168,85,247,0.2); color: #d8b4fe; border-color: rgba(168,85,247,0.45); }
+.role-admin { background: rgba(79,174,90,0.2); color: #86efac; border-color: rgba(79,174,90,0.45); }
+.role-moderator { background: rgba(56,163,224,0.2); color: #7dd3fc; border-color: rgba(56,163,224,0.45); }
+.role-player { background: rgba(159,181,167,0.14); color: var(--mute); border-color: rgba(233,242,236,0.15); }
+
+.staff-banner {
+  background: linear-gradient(135deg, rgba(255,200,61,0.12), rgba(79,174,90,0.14));
+  border: 1.5px solid rgba(255,200,61,0.38);
+  border-radius: 20px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.staff-banner.visible { display: flex; }
+.btn-admin-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--sun);
+  color: #10261c;
+  font: 800 15px 'Bricolage Grotesque',sans-serif;
+  padding: 12px 22px;
+  border-radius: 14px;
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(255,200,61,0.28);
+  transition: transform .15s, box-shadow .15s;
+}
+.btn-admin-enter:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(255,200,61,0.4);
+  text-decoration: none;
+}
+
 .btn-logout {
   background: rgba(239,68,68,0.15);
   border: 1px solid rgba(239,68,68,0.35);
@@ -500,10 +552,27 @@ footer {
           <div class="user-info">
             <h2 id="dashUsername">Гравець</h2>
             <p id="dashEmail">email@example.com</p>
-            <span class="online-pill" id="dashOnlineStatus"><span class="online-dot"></span> <span id="dashOnlineText">Офлайн</span></span>
+            <div class="status-row">
+              <span class="online-pill" id="dashOnlineStatus"><span class="online-dot"></span> <span id="dashOnlineText">Офлайн</span></span>
+              <span class="role-badge role-player" id="dashRoleBadge">🌱 Гравець</span>
+            </div>
           </div>
         </div>
-        <button class="btn-logout" id="btnLogout" onclick="handleLogout()">🚪 Вийти з акаунту</button>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <a href="/admin" class="btn-admin-enter" id="btnHeaderAdmin" style="display:none;padding:8px 16px;font-size:13.5px;border-radius:999px">🛡️ Адмінка</a>
+          <button class="btn-logout" id="btnLogout" onclick="handleLogout()">🚪 Вийти з акаунту</button>
+        </div>
+      </div>
+
+      <!-- Панель персоналу (видна тільки для модераторів / адмінів / розробників / власника) -->
+      <div class="staff-banner" id="staffBanner">
+        <div>
+          <h3 style="color:#fff;font-size:19px;margin-bottom:4px" id="staffBannerTitle">🛡️ У вас є права персоналу</h3>
+          <p style="color:var(--mute);font-size:14px;max-width:600px" id="staffBannerDesc">
+            Перейдіть до панелі керування для перегляду статистики банів, обробки скарг гравців, модерації та керування сервером.
+          </p>
+        </div>
+        <a href="/admin" class="btn-admin-enter" id="btnBannerAdmin">🚀 Перейти в адмін-панель</a>
       </div>
 
       <!-- Live Stats -->
@@ -645,6 +714,23 @@ const translations = {
     ph_subj: 'Коротка тема звернення',
     ph_msg: 'Опишіть ваше питання або проблему...',
     btn_ticket: 'Надіслати звернення',
+    btn_admin_short: '🛡️ Адмінка',
+    btn_admin_enter: '🚀 Перейти в адмін-панель',
+    staff_title_owner: '👑 Права Власника активовані',
+    staff_desc_owner: 'Ви маєте повний контроль: керування ролями команди, статистика банів та скарг, модерація, промокоди, логи та налаштування сервера.',
+    staff_title_dev: '💻 Права Розробника активовані',
+    staff_desc_dev: 'Доступ до адмін-панелі, статистики модерації, оновлень сайту, логів та технічної конфігурації сервера.',
+    staff_title_admin: '🛡️ Права Адміністратора активовані',
+    staff_desc_admin: 'Доступ до керування гравцями, банами, скаргами, промокодами, оголошеннями та оновленнями.',
+    staff_title_mod: '⚖️ Права Модератора активовані',
+    staff_desc_mod: 'Переходьте в панель модерації для перегляду статистики забанених гравців, мутів та розгляду скарг.',
+    roles: {
+      owner: '👑 Власник',
+      developer: '💻 Розробник',
+      admin: '🛡️ Адміністратор',
+      moderator: '⚖️ Модератор',
+      player: '🌱 Гравець'
+    },
     footer: '© 2026 Pixel Village. Усі права захищено. <a href="/">Головна</a> • <a href="/updates">Оновлення</a> • <a href="/wiki">База знань</a> • <a href="/privacy">Політика конфіденційності</a> • <a href="/terms">Умови використання</a>'
   },
   en: {
@@ -692,6 +778,23 @@ const translations = {
     ph_subj: 'Subject summary',
     ph_msg: 'Describe your issue or suggestion in detail...',
     btn_ticket: 'Submit Ticket',
+    btn_admin_short: '🛡️ Admin Panel',
+    btn_admin_enter: '🚀 Open Admin Panel',
+    staff_title_owner: '👑 Owner Permissions Active',
+    staff_desc_owner: 'You have full control: team role management, ban & report analytics, moderation, promo codes, audit logs, and server settings.',
+    staff_title_dev: '💻 Developer Permissions Active',
+    staff_desc_dev: 'Access to admin panel, moderation statistics, site updates, audit logs, and server configuration.',
+    staff_title_admin: '🛡️ Administrator Permissions Active',
+    staff_desc_admin: 'Manage players, bans, player reports, promo codes, server broadcasts, and updates.',
+    staff_title_mod: '⚖️ Moderator Permissions Active',
+    staff_desc_mod: 'Open the moderation panel to inspect ban statistics, active mutes, and player reports.',
+    roles: {
+      owner: '👑 Owner',
+      developer: '💻 Developer',
+      admin: '🛡️ Administrator',
+      moderator: '⚖️ Moderator',
+      player: '🌱 Player'
+    },
     footer: '© 2026 Pixel Village. All rights reserved. <a href="/">Home</a> • <a href="/updates">Updates</a> • <a href="/wiki">Knowledge Base</a> • <a href="/privacy">Privacy Policy</a> • <a href="/terms">Terms of Service</a>'
   },
   ru: {
@@ -739,6 +842,23 @@ const translations = {
     ph_subj: 'Краткая тема обращения',
     ph_msg: 'Опишите ваш вопрос или проблему подробно...',
     btn_ticket: 'Отправить обращение',
+    btn_admin_short: '🛡️ Админка',
+    btn_admin_enter: '🚀 Перейти в админ-панель',
+    staff_title_owner: '👑 Права Владельца активированы',
+    staff_desc_owner: 'У вас полный контроль: управление ролями команды, статистика банов и жалоб, модерация, промокоды, логи и настройки сервера.',
+    staff_title_dev: '💻 Права Разработчика активированы',
+    staff_desc_dev: 'Доступ к админ-панели, статистике модерации, обновлениям сайта, логам и конфигурации сервера.',
+    staff_title_admin: '🛡️ Права Администратора активированы',
+    staff_desc_admin: 'Доступ к управлению игроками, банами, жалобами, промокодами, объявлениями и обновлениями.',
+    staff_title_mod: '⚖️ Права Модератора активированы',
+    staff_desc_mod: 'Перейдите в панель модерации для просмотра статистики забаненных игроков, мутов и разбора жалоб.',
+    roles: {
+      owner: '👑 Владелец',
+      developer: '💻 Разработчик',
+      admin: '🛡️ Администратор',
+      moderator: '⚖️ Модератор',
+      player: '🌱 Игрок'
+    },
     footer: '© 2026 Pixel Village. Все права защищены. <a href="/">Главная</a> • <a href="/updates">Обновления</a> • <a href="/wiki">База знаний</a> • <a href="/privacy">Политика конфиденциальности</a> • <a href="/terms">Условия использования</a>'
   }
 };
@@ -810,6 +930,44 @@ function setLang(lang) {
   if (el('btnSubmitTicket')) el('btnSubmitTicket').textContent = t.btn_ticket;
 
   if (el('footerText')) el('footerText').innerHTML = t.footer;
+  if (el('btnHeaderAdmin')) el('btnHeaderAdmin').textContent = t.btn_admin_short;
+  if (el('btnBannerAdmin')) el('btnBannerAdmin').textContent = t.btn_admin_enter;
+  if (currentUser) renderRoleUI(currentUser.role || 'player');
+}
+
+function renderRoleUI(role) {
+  const r = ['owner', 'developer', 'admin', 'moderator', 'player'].includes(role) ? role : 'player';
+  const t = translations[currentLang] || translations.uk;
+  const badge = document.getElementById('dashRoleBadge');
+  if (badge) {
+    badge.className = `role-badge role-${r}`;
+    badge.textContent = (t.roles && t.roles[r]) ? t.roles[r] : r;
+  }
+
+  const isStaff = r !== 'player';
+  const btnHeader = document.getElementById('btnHeaderAdmin');
+  const staffBanner = document.getElementById('staffBanner');
+  if (btnHeader) btnHeader.style.display = isStaff ? 'inline-flex' : 'none';
+  if (staffBanner) {
+    staffBanner.classList.toggle('visible', isStaff);
+    if (isStaff) {
+      const titleEl = document.getElementById('staffBannerTitle');
+      const descEl = document.getElementById('staffBannerDesc');
+      if (r === 'owner') {
+        titleEl.textContent = t.staff_title_owner;
+        descEl.textContent = t.staff_desc_owner;
+      } else if (r === 'developer') {
+        titleEl.textContent = t.staff_title_dev;
+        descEl.textContent = t.staff_desc_dev;
+      } else if (r === 'admin') {
+        titleEl.textContent = t.staff_title_admin;
+        descEl.textContent = t.staff_desc_admin;
+      } else {
+        titleEl.textContent = t.staff_title_mod;
+        descEl.textContent = t.staff_desc_mod;
+      }
+    }
+  }
 }
 
 // Firebase Official Configuration
@@ -838,8 +996,15 @@ try {
 
 let currentAuthMode = 0; // 0 = login, 1 = register
 let currentUser = null;
+let sessionToken = localStorage.getItem('pv_session') || '';
 
 const API_BASE = 'https://api.pixel-village.online';
+
+function authHeaders(extra = {}) {
+  const h = Object.assign({}, extra);
+  if (sessionToken) h['Authorization'] = `Bearer ${sessionToken}`;
+  return h;
+}
 
 function switchAuthTab(mode) {
   currentAuthMode = mode;
@@ -888,18 +1053,20 @@ async function handleGoogleSignIn() {
 }
 
 async function processGoogleUser(user) {
+  const idToken = await user.getIdToken();
   const resp = await fetch(`${API_BASE}/api/account/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: user.email,
       username: user.displayName || user.email.split('@')[0],
-      firebase_uid: user.uid
+      firebase_uid: user.uid,
+      id_token: idToken
     })
   });
   const data = await resp.json();
   if (data.success) {
-    saveSession(data.account);
+    saveSession(data.account, data.session_token);
   } else {
     showAlert('authAlert', data.error || 'Помилка авторизації через Google');
   }
@@ -924,7 +1091,7 @@ async function handleEmailAuth(e) {
     });
     const data = await resp.json();
     if (resp.ok && data.success) {
-      saveSession(data.account);
+      saveSession(data.account, data.session_token);
     } else {
       showAlert('authAlert', data.error || 'Невірні дані або акаунт вже існує');
     }
@@ -933,16 +1100,28 @@ async function handleEmailAuth(e) {
   }
 }
 
-function saveSession(account) {
+function saveSession(account, token) {
   currentUser = account;
   localStorage.setItem('pv_account', JSON.stringify(account));
+  if (token) {
+    sessionToken = token;
+    localStorage.setItem('pv_session', token);
+  }
   showDashboard();
 }
 
-function handleLogout() {
+function handleLogout(silent = false) {
+  if (sessionToken) {
+    fetch(`${API_BASE}/api/account/logout`, {
+      method: 'POST',
+      headers: authHeaders()
+    }).catch(() => {});
+  }
   localStorage.removeItem('pv_account');
+  localStorage.removeItem('pv_session');
+  sessionToken = '';
   currentUser = null;
-  if (auth) {
+  if (auth && !silent) {
     auth.signOut().catch(()=>{});
   }
   document.getElementById('authSection').style.display = 'block';
@@ -955,29 +1134,45 @@ async function showDashboard() {
 
   document.getElementById('dashUsername').textContent = currentUser.username;
   document.getElementById('dashEmail').textContent = currentUser.email;
-  document.getElementById('statGold').textContent = currentUser.gold;
-  document.getElementById('statScore').textContent = currentUser.score;
-  document.getElementById('statFish').textContent = `${currentUser.fish} шт (${currentUser.big_fish.toFixed(1)} кг)`;
-  document.getElementById('statHouses').textContent = currentUser.houses;
+  document.getElementById('statGold').textContent = currentUser.gold || 0;
+  document.getElementById('statScore').textContent = currentUser.score || 0;
+  document.getElementById('statFish').textContent = `${currentUser.fish || 0} шт (${(currentUser.big_fish || 0).toFixed(1)} кг)`;
+  document.getElementById('statHouses').textContent = currentUser.houses || 0;
+  renderRoleUI(currentUser.role || 'player');
 
-  // Refresh live data from server
-  fetchProfile();
-  fetchLoginCode();
+  // Refresh live data & role from server
+  await fetchProfile();
+  if (currentUser) fetchLoginCode();
 }
 
 async function fetchProfile() {
   if (!currentUser) return;
+  if (!sessionToken) {
+    handleLogout(true);
+    showAlert('authAlert', 'Сесію оновлено для безпеки. Увійдіть в акаунт знову.', false);
+    return;
+  }
   try {
-    const res = await fetch(`${API_BASE}/api/account/profile?email=${encodeURIComponent(currentUser.email)}`);
+    const res = await fetch(`${API_BASE}/api/account/me`, {
+      headers: authHeaders()
+    });
+    if (res.status === 401) {
+      handleLogout(true);
+      showAlert('authAlert', 'Термін дії сесії завершився. Увійдіть в акаунт знову.', true);
+      return;
+    }
     const data = await res.json();
     if (data.success && data.profile) {
       const p = data.profile;
+      currentUser = Object.assign({}, currentUser, p);
+      localStorage.setItem('pv_account', JSON.stringify(currentUser));
       document.getElementById('dashUsername').textContent = p.username;
       document.getElementById('statGold').textContent = p.gold;
       document.getElementById('statScore').textContent = p.score;
       document.getElementById('statFish').textContent = `${p.fish} шт (${p.big_fish.toFixed(1)} кг)`;
       document.getElementById('statHouses').textContent = p.houses;
-      
+      renderRoleUI(p.role || 'player');
+
       const onPill = document.getElementById('dashOnlineStatus');
       const onTxt = document.getElementById('dashOnlineText');
       if (p.is_online) {
@@ -992,13 +1187,13 @@ async function fetchProfile() {
 }
 
 async function fetchLoginCode() {
-  if (!currentUser) return;
+  if (!currentUser || !sessionToken) return;
   const digitsEl = document.getElementById('gameLoginCode');
   digitsEl.textContent = '...';
   try {
     const res = await fetch(`${API_BASE}/api/account/one-time-code`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: authHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({ email: currentUser.email })
     });
     const data = await res.json();
@@ -1081,7 +1276,7 @@ async function handleChangePassword() {
   try {
     const res = await fetch(`${API_BASE}/api/account/change-password`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: authHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({ email: currentUser.email, old_password, new_password })
     });
     const data = await res.json();
@@ -1133,7 +1328,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   setLang(defaultLang);
 
   const saved = localStorage.getItem('pv_account');
-  if (saved) {
+  sessionToken = localStorage.getItem('pv_session') || '';
+  if (saved && sessionToken) {
     try {
       currentUser = JSON.parse(saved);
       showDashboard();

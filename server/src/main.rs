@@ -86,11 +86,26 @@ struct World {
 }
 
 #[derive(Clone)]
+struct CachedJwks {
+    keys: HashMap<String, (Vec<u8>, Vec<u8>)>,
+    fetched_at: Instant,
+}
+
+#[derive(Clone)]
 struct App {
     world: Arc<Mutex<World>>,
     tx: broadcast::Sender<String>,
     admin_key: Option<String>,
     db: SqlitePool,
+    http: reqwest::Client,
+    jwks_cache: Arc<Mutex<Option<CachedJwks>>>,
+}
+
+#[derive(Clone, Debug)]
+struct StaffAuth {
+    actor_name: String,
+    role: String,
+    email: Option<String>,
 }
 
 fn get_client_ip(headers: &HeaderMap) -> String {
@@ -120,10 +135,21 @@ fn constant_time_compare(a: &str, b: &str) -> bool {
     result == 0
 }
 
-// Check admin authorization from headers
-// TODO #65: Extract real client IP from ConnectInfo<SocketAddr> instead of hardcoding 127.0.0.1
-async fn check_admin_auth(app: &App, headers: &HeaderMap, client_ip: &str) -> Result<(), StatusCode> {
-    // Check rate limiting
+fn extract_auth_credential(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("X-Admin-Key")
+        .or_else(|| headers.get("Authorization"))
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.strip_prefix("Bearer ").unwrap_or(s).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+async fn authorize_staff(
+    app: &App,
+    headers: &HeaderMap,
+    client_ip: &str,
+    min_role: &str,
+) -> Result<StaffAuth, StatusCode> {
     {
         let w = app.world.lock().await;
         if let Some((count, last)) = w.failed_auth_attempts.get(client_ip) {
@@ -133,38 +159,165 @@ async fn check_admin_auth(app: &App, headers: &HeaderMap, client_ip: &str) -> Re
         }
     }
 
-    let admin_key = match &app.admin_key {
-        Some(key) => key,
-        None => return Err(StatusCode::SERVICE_UNAVAILABLE), // Admin not configured
-    };
-
-    // Extract key from X-Admin-Key or Authorization header
-    let provided_key = headers
-        .get("X-Admin-Key")
-        .or_else(|| headers.get("Authorization"))
-        .and_then(|h| h.to_str().ok())
-        .map(|s| s.trim_start_matches("Bearer ").trim());
-
-    let provided_key = match provided_key {
-        Some(key) => key,
+    let provided = match extract_auth_credential(headers) {
+        Some(k) => k,
         None => {
             record_failed_auth(app, client_ip).await;
             return Err(StatusCode::UNAUTHORIZED);
         }
     };
 
-    if !constant_time_compare(admin_key, provided_key) {
-        record_failed_auth(app, client_ip).await;
-        // Add delay on failed attempt to slow down brute force
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        return Err(StatusCode::UNAUTHORIZED);
+    // 1. Check master ADMIN_KEY (owner privileges)
+    if let Some(admin_key) = &app.admin_key {
+        if constant_time_compare(admin_key, &provided) {
+            let mut w = app.world.lock().await;
+            w.failed_auth_attempts.remove(client_ip);
+            return Ok(StaffAuth {
+                actor_name: "admin (key)".to_string(),
+                role: "owner".to_string(),
+                email: None,
+            });
+        }
     }
 
-    // Clear failed attempts on successful auth
-    let mut w = app.world.lock().await;
-    w.failed_auth_attempts.remove(client_ip);
+    // 2. Check user session token + role in SQLite
+    if let Ok(Some(user)) = db::get_session_user(&app.db, &provided).await {
+        let mut w = app.world.lock().await;
+        w.failed_auth_attempts.remove(client_ip);
+        drop(w);
 
-    Ok(())
+        if db::role_level(&user.role) >= db::role_level(min_role) {
+            return Ok(StaffAuth {
+                actor_name: format!("{} ({})", user.username, user.role),
+                role: user.role,
+                email: Some(user.email),
+            });
+        }
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    record_failed_auth(app, client_ip).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    Err(StatusCode::UNAUTHORIZED)
+}
+
+async fn verify_firebase_id_token(
+    app: &App,
+    id_token: &str,
+) -> Result<(String, String), String> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use rsa::{pkcs1v15::{Signature as RsaSignature, VerifyingKey}, signature::Verifier, BigUint, RsaPublicKey};
+    use sha2::Sha256;
+
+    let parts: Vec<&str> = id_token.trim().split('.').collect();
+    if parts.len() != 3 {
+        return Err("Некоректний формат Google-токена".to_string());
+    }
+
+    let header_bytes = URL_SAFE_NO_PAD
+        .decode(parts[0])
+        .map_err(|_| "Помилка декодування заголовка токена".to_string())?;
+    let header_json: serde_json::Value = serde_json::from_slice(&header_bytes)
+        .map_err(|_| "Невірний JSON заголовка токена".to_string())?;
+
+    let alg = header_json.get("alg").and_then(|v| v.as_str()).unwrap_or("");
+    let kid = header_json.get("kid").and_then(|v| v.as_str()).unwrap_or("");
+    if alg != "RS256" || kid.is_empty() {
+        return Err("Непідтримуваний алгоритм підпису токена".to_string());
+    }
+
+    // Load or refresh Google Firebase JWK public keys
+    let keys = {
+        let cached = app.jwks_cache.lock().await.clone();
+        if let Some(c) = cached.filter(|c| c.fetched_at.elapsed().as_secs() < 3600 && c.keys.contains_key(kid)) {
+            c.keys
+        } else {
+            let resp = app
+                .http
+                .get("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await
+                .map_err(|e| format!("Не вдалося перевірити Google-токен: {}", e))?;
+
+            let jwks: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|_| "Невірна відповідь сервісу ключів Google".to_string())?;
+
+            let mut map = HashMap::new();
+            if let Some(arr) = jwks.get("keys").and_then(|k| k.as_array()) {
+                for key in arr {
+                    if let (Some(k_id), Some(n_str), Some(e_str)) = (
+                        key.get("kid").and_then(|v| v.as_str()),
+                        key.get("n").and_then(|v| v.as_str()),
+                        key.get("e").and_then(|v| v.as_str()),
+                    ) {
+                        if let (Ok(n), Ok(e)) = (URL_SAFE_NO_PAD.decode(n_str), URL_SAFE_NO_PAD.decode(e_str)) {
+                            map.insert(k_id.to_string(), (n, e));
+                        }
+                    }
+                }
+            }
+
+            let mut guard = app.jwks_cache.lock().await;
+            *guard = Some(CachedJwks {
+                keys: map.clone(),
+                fetched_at: Instant::now(),
+            });
+            map
+        }
+    };
+
+    let (n_bytes, e_bytes) = keys
+        .get(kid)
+        .ok_or_else(|| "Публічний ключ Google не знайдено".to_string())?;
+
+    let pub_key = RsaPublicKey::new(
+        BigUint::from_bytes_be(n_bytes),
+        BigUint::from_bytes_be(e_bytes),
+    )
+    .map_err(|_| "Некоректний RSA-ключ Google".to_string())?;
+
+    let sig_bytes = URL_SAFE_NO_PAD
+        .decode(parts[2])
+        .map_err(|_| "Помилка декодування підпису токена".to_string())?;
+    let signature = RsaSignature::try_from(sig_bytes.as_slice())
+        .map_err(|_| "Невірний формат підпису токена".to_string())?;
+
+    let signed_msg = format!("{}.{}", parts[0], parts[1]);
+    VerifyingKey::<Sha256>::new(pub_key)
+        .verify(signed_msg.as_bytes(), &signature)
+        .map_err(|_| "Недійсний підпис Google-токена".to_string())?;
+
+    let payload_bytes = URL_SAFE_NO_PAD
+        .decode(parts[1])
+        .map_err(|_| "Помилка декодування даних токена".to_string())?;
+    let claims: serde_json::Value = serde_json::from_slice(&payload_bytes)
+        .map_err(|_| "Невірний JSON токена".to_string())?;
+
+    let project_id = std::env::var("FIREBASE_PROJECT_ID")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "pixel-village-3a275".to_string());
+    let expected_iss = format!("https://securetoken.google.com/{}", project_id);
+
+    let aud = claims.get("aud").and_then(|v| v.as_str()).unwrap_or("");
+    let iss = claims.get("iss").and_then(|v| v.as_str()).unwrap_or("");
+    let exp = claims.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
+    let now = chrono::Utc::now().timestamp();
+
+    if aud != project_id || iss != expected_iss || exp <= now {
+        return Err("Google-токен прострочений або недійсний".to_string());
+    }
+
+    let sub = claims.get("sub").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let email = claims.get("email").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+    if sub.is_empty() || email.is_empty() {
+        return Err("У Google-токені відсутній email або UID".to_string());
+    }
+
+    Ok((email, sub.to_string()))
 }
 
 async fn record_failed_auth(app: &App, client_ip: &str) {
@@ -182,12 +335,22 @@ async fn main() {
     // Ініціалізувати базу даних
     let db = db::init_db().await.expect("Не вдалось підключитись до БД");
 
+    let mut initial_world = World::default();
+    if let Ok(bans) = db::load_active_bans(&db).await {
+        initial_world.bans = bans;
+    }
+    if let Ok(mutes) = db::load_active_mutes(&db).await {
+        initial_world.mutes = mutes;
+    }
+
     let (tx, _) = broadcast::channel::<String>(256);
     let app = App {
-        world: Arc::new(Mutex::new(World::default())),
+        world: Arc::new(Mutex::new(initial_world)),
         tx,
         admin_key: std::env::var("ADMIN_KEY").ok().filter(|k| !k.is_empty()),
         db,
+        http: reqwest::Client::new(),
+        jwks_cache: Arc::new(Mutex::new(None)),
     };
 
     // Снимок мира ~15 раз/с, таблицы лидеров каждые ~5 с.
@@ -238,6 +401,7 @@ async fn main() {
         .route("/admin.html", get(admin_page))
         .route("/api/players", get(api_players))
         .route("/api/admin/stats", get(api_admin_stats))
+        .route("/api/admin/moderation-stats", get(api_admin_moderation_stats))
         .route("/api/admin/ban", post(api_ban))
         .route("/api/admin/unban", post(api_unban))
         .route("/api/admin/mute", post(api_mute))
@@ -260,8 +424,11 @@ async fn main() {
         .route("/api/admin/update/delete", post(api_delete_update))
         .route("/api/account/register", post(api_account_register))
         .route("/api/account/login", post(api_account_login))
+        .route("/api/account/logout", post(api_account_logout))
+        .route("/api/account/me", get(api_account_me))
         .route("/api/admin/accounts", get(api_admin_accounts))
         .route("/api/admin/account/reset-password", post(api_admin_reset_password))
+        .route("/api/admin/account/set-role", post(api_admin_set_role))
         .route("/api/account/change-password", post(api_account_change_password))
         .route("/api/account/google", post(api_account_google))
         .route("/api/account/one-time-code", post(api_account_one_time_code))
@@ -344,14 +511,15 @@ async fn api_version() -> Json<serde_json::Value> {
 
 async fn api_ban(State(app): State<App>, headers: HeaderMap, Json(req): Json<BanRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let player_name = req.player;
     let reason = req.reason.unwrap_or_else(|| "Порушення правил".to_string());
     let duration_hours = req.hours;
-    let banned_by = req.admin.unwrap_or_else(|| "Адміністратор".to_string());
+    let banned_by = req.admin.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| staff.actor_name.clone());
 
     let now = chrono::Utc::now().timestamp();
     let expires_at = duration_hours.map(|h| {
@@ -367,24 +535,29 @@ async fn api_ban(State(app): State<App>, headers: HeaderMap, Json(req): Json<Ban
         banned_by: banned_by.clone(),
     };
 
-    let mut w = app.world.lock().await;
+    {
+        let mut w = app.world.lock().await;
 
-    // Видалити старий бан якщо є
-    w.bans.retain(|b| b.player_name != player_name);
-    w.bans.push(ban.clone());
+        // Видалити старий бан якщо є
+        w.bans.retain(|b| b.player_name != player_name);
+        w.bans.push(ban.clone());
 
-    // Відключити гравця якщо він онлайн та заблокувати його IP
-    let player_info = w.players.iter().find(|(_, c)| c.state.name == player_name).map(|(id, c)| (*id, c.ip.clone()));
-    if let Some((pid, ip)) = player_info {
-        if !ip.is_empty() && ip != "127.0.0.1" {
-            w.banned_ips.insert(ip, reason.clone());
+        // Відключити гравця якщо він онлайн та заблокувати його IP
+        let player_info = w.players.iter().find(|(_, c)| c.state.name == player_name).map(|(id, c)| (*id, c.ip.clone()));
+        if let Some((pid, ip)) = player_info {
+            if !ip.is_empty() && ip != "127.0.0.1" {
+                w.banned_ips.insert(ip, reason.clone());
+            }
+            if let Some(c) = w.players.get(&pid) {
+                let msg = format!("Ви заблоковані: {}. Забанив: {}", reason, banned_by);
+                reply(c, &ServerMsg::Err { text: msg });
+            }
+            w.players.remove(&pid);
         }
-        if let Some(c) = w.players.get(&pid) {
-            let msg = format!("Ви заблоковані: {}. Забанив: {}", reason, banned_by);
-            reply(c, &ServerMsg::Err { text: msg });
-        }
-        w.players.remove(&pid);
     }
+
+    let _ = db::record_ban(&app.db, &ban).await;
+    let _ = db::add_log(&app.db, &staff.actor_name, &format!("Бан гравця {}: {}", player_name, reason)).await;
 
     Json(serde_json::json!({
         "success": true,
@@ -395,16 +568,24 @@ async fn api_ban(State(app): State<App>, headers: HeaderMap, Json(req): Json<Ban
 
 async fn api_unban(State(app): State<App>, headers: HeaderMap, Json(req): Json<UnbanRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let player_name = req.player;
 
-    let mut w = app.world.lock().await;
-    let before = w.bans.len();
-    w.bans.retain(|b| b.player_name != player_name);
-    let removed = before != w.bans.len();
+    let removed = {
+        let mut w = app.world.lock().await;
+        let before = w.bans.len();
+        w.bans.retain(|b| b.player_name != player_name);
+        before != w.bans.len()
+    };
+
+    let _ = db::deactivate_ban(&app.db, &player_name, &staff.actor_name).await;
+    if removed {
+        let _ = db::add_log(&app.db, &staff.actor_name, &format!("Розбан гравця {}", player_name)).await;
+    }
 
     Json(serde_json::json!({
         "success": removed,
@@ -418,14 +599,15 @@ async fn api_unban(State(app): State<App>, headers: HeaderMap, Json(req): Json<U
 
 async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<MuteRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let player_name = req.player;
     let reason = req.reason.unwrap_or_else(|| "Порушення правил спілкування".to_string());
     let duration_hours = req.hours;
-    let muted_by = req.admin.unwrap_or_else(|| "Адміністратор".to_string());
+    let muted_by = req.admin.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| staff.actor_name.clone());
 
     let now = chrono::Utc::now().timestamp();
     let expires_at = duration_hours.map(|h| {
@@ -441,17 +623,22 @@ async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<Mu
         muted_by: muted_by.clone(),
     };
 
-    let mut w = app.world.lock().await;
+    {
+        let mut w = app.world.lock().await;
 
-    // Видалити старий мут якщо є
-    w.mutes.retain(|m| m.player_name != player_name);
-    w.mutes.push(mute.clone());
+        // Видалити старий мут якщо є
+        w.mutes.retain(|m| m.player_name != player_name);
+        w.mutes.push(mute.clone());
 
-    // Повідомити гравця якщо він онлайн
-    if let Some((_, c)) = w.players.iter().find(|(_, c)| c.state.name == player_name) {
-        let msg = format!("Вам видано мут: {}. Видав: {}", reason, muted_by);
-        reply(c, &ServerMsg::Err { text: msg });
+        // Повідомити гравця якщо він онлайн
+        if let Some((_, c)) = w.players.iter().find(|(_, c)| c.state.name == player_name) {
+            let msg = format!("Вам видано мут: {}. Видав: {}", reason, muted_by);
+            reply(c, &ServerMsg::Err { text: msg });
+        }
     }
+
+    let _ = db::record_mute(&app.db, &mute).await;
+    let _ = db::add_log(&app.db, &staff.actor_name, &format!("Мут гравця {}: {}", player_name, reason)).await;
 
     Json(serde_json::json!({
         "success": true,
@@ -462,16 +649,24 @@ async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<Mu
 
 async fn api_unmute(State(app): State<App>, headers: HeaderMap, Json(req): Json<UnmuteRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let player_name = req.player;
 
-    let mut w = app.world.lock().await;
-    let before = w.mutes.len();
-    w.mutes.retain(|m| m.player_name != player_name);
-    let removed = before != w.mutes.len();
+    let removed = {
+        let mut w = app.world.lock().await;
+        let before = w.mutes.len();
+        w.mutes.retain(|m| m.player_name != player_name);
+        before != w.mutes.len()
+    };
+
+    let _ = db::deactivate_mute(&app.db, &player_name, &staff.actor_name).await;
+    if removed {
+        let _ = db::add_log(&app.db, &staff.actor_name, &format!("Знято мут з гравця {}", player_name)).await;
+    }
 
     Json(serde_json::json!({
         "success": removed,
@@ -485,7 +680,7 @@ async fn api_unmute(State(app): State<App>, headers: HeaderMap, Json(req): Json<
 
 async fn api_list_bans(State(app): State<App>, headers: HeaderMap) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "moderator").await {
         return status.into_response();
     }
 
@@ -524,11 +719,29 @@ async fn api_players(State(app): State<App>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "count": players.len(), "players": players }))
 }
 
+async fn api_admin_moderation_stats(State(app): State<App>, headers: HeaderMap) -> Response {
+    let client_ip = get_client_ip(&headers);
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
+
+    match db::get_moderation_stats(&app.db).await {
+        Ok(stats) => Json(serde_json::json!({
+            "success": true,
+            "viewer_role": staff.role,
+            "stats": stats
+        })).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response(),
+    }
+}
+
 async fn api_admin_stats(State(app): State<App>, headers: HeaderMap) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let w = app.world.lock().await;
     let mut os_stats: HashMap<String, usize> = HashMap::new();
@@ -595,6 +808,11 @@ async fn api_admin_stats(State(app): State<App>, headers: HeaderMap) -> Response
 
     Json(serde_json::json!({
         "timestamp": chrono::Utc::now().to_rfc3339(),
+        "auth": {
+            "actor": staff.actor_name,
+            "role": staff.role,
+            "email": staff.email,
+        },
         "players": {
             "online": players.len(),
             "list": players,
@@ -1077,7 +1295,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
 
 async fn api_admin_logs(State(app): State<App>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "admin").await {
         return status.into_response();
     }
 
@@ -1210,7 +1428,7 @@ async fn api_redeem_promo(State(app): State<App>, headers: HeaderMap, Json(req):
 
 async fn api_tickets(State(app): State<App>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "moderator").await {
         return status.into_response();
     }
 
@@ -1224,6 +1442,7 @@ async fn api_tickets(State(app): State<App>, headers: HeaderMap, Query(q): Query
 
 #[derive(serde::Deserialize)]
 struct TicketUpdateReq {
+    #[serde(default)]
     key: String,
     id: i64,
     status: String,
@@ -1231,18 +1450,21 @@ struct TicketUpdateReq {
 
 async fn api_update_ticket(State(app): State<App>, headers: HeaderMap, Json(req): Json<TicketUpdateReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        // Also allow key in json body with constant-time comparison
-        let admin_key = match &app.admin_key {
-            Some(k) => k,
-            None => return status.into_response(),
-        };
-        if !constant_time_compare(admin_key, &req.key) {
-            return status.into_response();
+    let actor = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(staff) => staff.actor_name,
+        Err(status) => {
+            let admin_key = match &app.admin_key {
+                Some(k) => k,
+                None => return status.into_response(),
+            };
+            if !constant_time_compare(admin_key, &req.key) {
+                return status.into_response();
+            }
+            "admin (key)".to_string()
         }
-    }
+    };
 
-    let _ = db::add_log(&app.db, "admin", &format!("Тікет #{} -> {}", req.id, req.status)).await;
+    let _ = db::add_log(&app.db, &actor, &format!("Тікет #{} -> {}", req.id, req.status)).await;
 
     match db::update_ticket_status(&app.db, req.id, &req.status).await {
         Ok(_) => Json(serde_json::json!({"status": "updated"})).into_response(),
@@ -1252,7 +1474,7 @@ async fn api_update_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
 
 async fn api_get_config(State(app): State<App>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "developer").await {
         return status.into_response();
     }
 
@@ -1270,6 +1492,7 @@ async fn api_get_config(State(app): State<App>, headers: HeaderMap, Query(q): Qu
 
 #[derive(serde::Deserialize)]
 struct ConfigSetReq {
+    #[serde(default)]
     key: String,
     config_key: String,
     value: String,
@@ -1277,17 +1500,21 @@ struct ConfigSetReq {
 
 async fn api_set_config(State(app): State<App>, headers: HeaderMap, Json(req): Json<ConfigSetReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        let admin_key = match &app.admin_key {
-            Some(k) => k,
-            None => return status.into_response(),
-        };
-        if !constant_time_compare(admin_key, &req.key) {
-            return status.into_response();
+    let actor = match authorize_staff(&app, &headers, &client_ip, "developer").await {
+        Ok(staff) => staff.actor_name,
+        Err(status) => {
+            let admin_key = match &app.admin_key {
+                Some(k) => k,
+                None => return status.into_response(),
+            };
+            if !constant_time_compare(admin_key, &req.key) {
+                return status.into_response();
+            }
+            "admin (key)".to_string()
         }
-    }
+    };
 
-    let _ = db::add_log(&app.db, "admin", &format!("Змінено налаштування: {} = {}", req.config_key, req.value)).await;
+    let _ = db::add_log(&app.db, &actor, &format!("Змінено налаштування: {} = {}", req.config_key, req.value)).await;
 
     match db::set_config(&app.db, &req.config_key, &req.value).await {
         Ok(_) => Json(serde_json::json!({"status": "updated"})).into_response(),
@@ -1304,13 +1531,14 @@ struct KickRequest {
 
 async fn api_kick(State(app): State<App>, headers: HeaderMap, Json(req): Json<KickRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let player_name = req.player;
     let reason = req.reason.unwrap_or_else(|| "Відключено адміністратором".to_string());
-    let admin = req.admin.unwrap_or_else(|| "Адміністратор".to_string());
+    let admin = req.admin.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| staff.actor_name.clone());
 
     let mut w = app.world.lock().await;
     let now = chrono::Utc::now().timestamp();
@@ -1325,12 +1553,14 @@ async fn api_kick(State(app): State<App>, headers: HeaderMap, Json(req): Json<Ki
             reply(c, &ServerMsg::Err { text: msg });
         }
         w.players.remove(&pid);
+        drop(w);
         let _ = db::add_log(&app.db, &admin, &format!("Кік гравця {}: {}", player_name, reason)).await;
         Json(serde_json::json!({
             "success": true,
             "message": format!("Гравця {} відключено на 60 секунд", player_name)
         })).into_response()
     } else {
+        drop(w);
         let _ = db::add_log(&app.db, &admin, &format!("Кік гравця {} (таймаут 60с): {}", player_name, reason)).await;
         Json(serde_json::json!({
             "success": true,
@@ -1347,15 +1577,16 @@ struct BroadcastRequest {
 
 async fn api_broadcast(State(app): State<App>, headers: HeaderMap, Json(req): Json<BroadcastRequest>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let text = req.message.trim().to_string();
     if text.is_empty() {
         return (StatusCode::BAD_REQUEST, "Повідомлення не може бути порожнім").into_response();
     }
-    let admin = req.admin.unwrap_or_else(|| "Адміністратор".to_string());
+    let admin = req.admin.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| staff.actor_name.clone());
 
     let broadcast_msg = format!("📢 [Оголошення] {}", text);
     let msg_obj = ServerMsg::Err { text: broadcast_msg };
@@ -1382,7 +1613,7 @@ async fn api_broadcast(State(app): State<App>, headers: HeaderMap, Json(req): Js
 
 async fn api_get_promos(State(app): State<App>, headers: HeaderMap) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "admin").await {
         return status.into_response();
     }
 
@@ -1402,13 +1633,14 @@ struct PromoCreateReq {
 
 async fn api_create_promo(State(app): State<App>, headers: HeaderMap, Json(req): Json<PromoCreateReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     match db::add_promocode(&app.db, &req.code, &req.reward, req.limit_uses, &req.expires).await {
         Ok(_) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Створено промокод: {}", req.code)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Створено промокод: {}", req.code)).await;
             Json(serde_json::json!({ "success": true, "message": "Промокод створено" })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response()
@@ -1422,13 +1654,14 @@ struct PromoActionReq {
 
 async fn api_toggle_promo(State(app): State<App>, headers: HeaderMap, Json(req): Json<PromoActionReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     match db::toggle_promocode(&app.db, &req.code).await {
         Ok(new_status) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Статус промокоду {}: {}", req.code, if new_status == 1 { "увімкнено" } else { "вимкнено" })).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Статус промокоду {}: {}", req.code, if new_status == 1 { "увімкнено" } else { "вимкнено" })).await;
             Json(serde_json::json!({ "success": true, "active": new_status })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response()
@@ -1437,13 +1670,14 @@ async fn api_toggle_promo(State(app): State<App>, headers: HeaderMap, Json(req):
 
 async fn api_delete_promo(State(app): State<App>, headers: HeaderMap, Json(req): Json<PromoActionReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     match db::delete_promocode(&app.db, &req.code).await {
         Ok(_) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Видалено промокод: {}", req.code)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Видалено промокод: {}", req.code)).await;
             Json(serde_json::json!({ "success": true })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response()
@@ -1461,7 +1695,7 @@ async fn api_get_updates(State(app): State<App>) -> Response {
 
 async fn api_admin_get_updates(State(app): State<App>, headers: HeaderMap) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "admin").await {
         return status.into_response();
     }
     match db::get_game_updates(&app.db).await {
@@ -1488,9 +1722,10 @@ struct UpdateCreateReq {
 
 async fn api_create_update(State(app): State<App>, headers: HeaderMap, Json(req): Json<UpdateCreateReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let ver = req.version.trim();
     let title = req.title.trim();
@@ -1507,7 +1742,7 @@ async fn api_create_update(State(app): State<App>, headers: HeaderMap, Json(req)
 
     match db::create_game_update(&app.db, ver, title, desc, date, title_en, desc_en, title_ru, desc_ru).await {
         Ok(id) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Опубліковано оновлення: {} — {}", ver, title)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Опубліковано оновлення: {} — {}", ver, title)).await;
             Json(serde_json::json!({ "success": true, "id": id, "message": "Оновлення опубліковано на сайті" })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response(),
@@ -1533,9 +1768,10 @@ struct UpdateEditReq {
 
 async fn api_edit_update(State(app): State<App>, headers: HeaderMap, Json(req): Json<UpdateEditReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     let ver = req.version.trim();
     let title = req.title.trim();
@@ -1552,7 +1788,7 @@ async fn api_edit_update(State(app): State<App>, headers: HeaderMap, Json(req): 
 
     match db::update_game_update(&app.db, req.id, ver, title, desc, date, title_en, desc_en, title_ru, desc_ru).await {
         Ok(_) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Змінено оновлення #{}: {}", req.id, ver)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Змінено оновлення #{}: {}", req.id, ver)).await;
             Json(serde_json::json!({ "success": true, "message": "Оновлення збережено" })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response(),
@@ -1566,20 +1802,21 @@ struct UpdateDeleteReq {
 
 async fn api_delete_update(State(app): State<App>, headers: HeaderMap, Json(req): Json<UpdateDeleteReq>) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
 
     match db::delete_game_update(&app.db, req.id).await {
         Ok(_) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Видалено оновлення сайту #{}", req.id)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Видалено оновлення сайту #{}", req.id)).await;
             Json(serde_json::json!({ "success": true, "message": "Оновлення видалено" })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response(),
     }
 }
 
-// ============ API акаунтів (Email + Пароль) ============
+// ============ API акаунтів (Email + Пароль + Ролі) ============
 
 #[derive(serde::Deserialize)]
 struct ApiRegisterReq {
@@ -1600,30 +1837,40 @@ struct ApiResetPasswordReq {
     new_password: String,
 }
 
+#[derive(serde::Deserialize)]
+struct ApiSetRoleReq {
+    email: String,
+    role: String,
+}
+
+async fn check_auth_rate_limit(app: &App, client_ip: &str) -> bool {
+    let mut w = app.world.lock().await;
+    let entry = w.auth_rate_limit.entry(client_ip.to_string()).or_insert((0, Instant::now()));
+    if entry.1.elapsed().as_secs() > 120 {
+        entry.0 = 0;
+        entry.1 = Instant::now();
+    }
+    entry.0 += 1;
+    entry.0 <= 5
+}
+
 async fn api_account_register(
     State(app): State<App>,
     headers: HeaderMap,
     Json(payload): Json<ApiRegisterReq>,
 ) -> Response {
-    // Rate limit: max 5 register attempts per 2 minutes per IP
     let client_ip = get_client_ip(&headers);
-    {
-        let mut w = app.world.lock().await;
-        let entry = w.auth_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
-        if entry.1.elapsed().as_secs() > 120 {
-            entry.0 = 0;
-            entry.1 = Instant::now();
-        }
-        entry.0 += 1;
-        if entry.0 > 5 {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
-            ).into_response();
-        }
+    if !check_auth_rate_limit(&app, &client_ip).await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+        ).into_response();
     }
     match db::register_account(&app.db, &payload.email, &payload.username, &payload.password).await {
-        Ok(acc) => Json(serde_json::json!({ "success": true, "account": acc })).into_response(),
+        Ok(acc) => {
+            let session_token = db::create_session(&app.db, &acc.email).await.unwrap_or_default();
+            Json(serde_json::json!({ "success": true, "account": acc, "session_token": session_token })).into_response()
+        }
         Err(err) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "success": false, "error": err })),
@@ -1636,30 +1883,30 @@ async fn api_account_login(
     headers: HeaderMap,
     Json(payload): Json<ApiLoginReq>,
 ) -> Response {
-    // Rate limit: max 5 login attempts per 2 minutes per IP
     let client_ip = get_client_ip(&headers);
-    {
-        let mut w = app.world.lock().await;
-        let entry = w.auth_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
-        if entry.1.elapsed().as_secs() > 120 {
-            entry.0 = 0;
-            entry.1 = Instant::now();
-        }
-        entry.0 += 1;
-        if entry.0 > 5 {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
-            ).into_response();
-        }
+    if !check_auth_rate_limit(&app, &client_ip).await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+        ).into_response();
     }
     match db::login_account(&app.db, &payload.email, &payload.password).await {
-        Ok(acc) => Json(serde_json::json!({ "success": true, "account": acc })).into_response(),
+        Ok(acc) => {
+            let session_token = db::create_session(&app.db, &acc.email).await.unwrap_or_default();
+            Json(serde_json::json!({ "success": true, "account": acc, "session_token": session_token })).into_response()
+        }
         Err(err) => (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "success": false, "error": err })),
         ).into_response(),
     }
+}
+
+async fn api_account_logout(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Some(token) = extract_auth_credential(&headers) {
+        let _ = db::delete_session(&app.db, &token).await;
+    }
+    Json(serde_json::json!({ "success": true })).into_response()
 }
 
 async fn api_admin_accounts(
@@ -1668,7 +1915,7 @@ async fn api_admin_accounts(
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "admin").await {
         return status.into_response();
     }
     let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
@@ -1687,9 +1934,10 @@ async fn api_admin_reset_password(
     Json(payload): Json<ApiResetPasswordReq>,
 ) -> Response {
     let client_ip = get_client_ip(&headers);
-    if let Err(status) = check_admin_auth(&app, &headers, &client_ip).await {
-        return status.into_response();
-    }
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
     if payload.new_password.len() < 6 {
         return (
             StatusCode::BAD_REQUEST,
@@ -1698,7 +1946,7 @@ async fn api_admin_reset_password(
     }
     match db::admin_reset_account_password(&app.db, &payload.email, &payload.new_password).await {
         Ok(true) => {
-            let _ = db::add_log(&app.db, "admin", &format!("Скинуто пароль для акаунту {}", payload.email)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Скинуто пароль для акаунту {}", payload.email)).await;
             Json(serde_json::json!({ "success": true, "message": "Пароль успішно змінено" })).into_response()
         }
         Ok(false) => (
@@ -1712,6 +1960,60 @@ async fn api_admin_reset_password(
     }
 }
 
+async fn api_admin_set_role(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(payload): Json<ApiSetRoleReq>,
+) -> Response {
+    let client_ip = get_client_ip(&headers);
+    let staff = match authorize_staff(&app, &headers, &client_ip, "owner").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
+
+    let target_email = payload.email.trim().to_lowercase();
+    let new_role = db::normalize_role(&payload.role);
+    if !db::is_valid_role(&payload.role) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": "Невірна роль" })),
+        ).into_response();
+    }
+
+    // Захист від випадкового зняття ролі з себе самого або з OWNER_EMAIL
+    if db::is_owner_email(&target_email) && new_role != "owner" {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": "Неможливо знизити роль основного власника (OWNER_EMAIL)" })),
+        ).into_response();
+    }
+    if staff.email.as_deref() == Some(target_email.as_str()) && new_role != "owner" {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": "Ви не можете зняти роль власника самі з себе" })),
+        ).into_response();
+    }
+
+    match db::set_account_role(&app.db, &target_email, new_role).await {
+        Ok(true) => {
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Змінено роль {} -> {}", target_email, new_role)).await;
+            Json(serde_json::json!({
+                "success": true,
+                "email": target_email,
+                "role": new_role,
+                "message": format!("Роль для {} оновлено на {}", target_email, new_role)
+            })).into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "success": false, "error": "Акаунт не знайдено" })),
+        ).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": err })),
+        ).into_response(),
+    }
+}
 
 #[derive(serde::Deserialize)]
 struct ApiChangePasswordReq {
@@ -1725,24 +2027,35 @@ async fn api_account_change_password(
     headers: HeaderMap,
     Json(payload): Json<ApiChangePasswordReq>,
 ) -> Response {
-    // Rate limit: max 5 attempts per 2 minutes per IP
     let client_ip = get_client_ip(&headers);
-    {
-        let mut w = app.world.lock().await;
-        let entry = w.auth_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
-        if entry.1.elapsed().as_secs() > 120 {
-            entry.0 = 0;
-            entry.1 = Instant::now();
-        }
-        entry.0 += 1;
-        if entry.0 > 5 {
+    if !check_auth_rate_limit(&app, &client_ip).await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+        ).into_response();
+    }
+
+    let req_email = payload.email.trim().to_lowercase();
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => {
             return (
-                StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація. Перезайдіть у кабінет" })),
+            ).into_response();
+        }
+    };
+    match db::get_session_user(&app.db, &token).await {
+        Ok(Some(user)) if user.email == req_email => {}
+        _ => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": "Сесія недійсна або не відповідає акаунту" })),
             ).into_response();
         }
     }
-    match db::change_account_password(&app.db, &payload.email, &payload.old_password, &payload.new_password).await {
+
+    match db::change_account_password(&app.db, &req_email, &payload.old_password, &payload.new_password).await {
         Ok(()) => Json(serde_json::json!({ "success": true, "message": "Пароль успішно змінено" })).into_response(),
         Err(err) => (
             StatusCode::BAD_REQUEST,
@@ -1751,21 +2064,55 @@ async fn api_account_change_password(
     }
 }
 
-
 #[derive(serde::Deserialize)]
 struct ApiGoogleLoginReq {
+    #[serde(default)]
     email: String,
     username: Option<String>,
+    #[serde(default)]
     firebase_uid: String,
+    #[serde(default)]
+    id_token: Option<String>,
 }
 
 async fn api_account_google(
     State(app): State<App>,
     Json(payload): Json<ApiGoogleLoginReq>,
 ) -> Response {
+    let id_token = match payload.id_token.as_deref() {
+        Some(t) if !t.trim().is_empty() => t,
+        _ => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": "Необхідний дійсний Google id_token. Оновіть сторінку та спробуйте знову" })),
+            ).into_response();
+        }
+    };
+
+    let (verified_email, verified_uid) = match verify_firebase_id_token(&app, id_token).await {
+        Ok(pair) => pair,
+        Err(err) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": err })),
+            ).into_response();
+        }
+    };
+
+    if !payload.firebase_uid.is_empty() && payload.firebase_uid != verified_uid {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "success": false, "error": "UID користувача не збігається з токеном" })),
+        ).into_response();
+    }
+    let _ = &payload.email;
+
     let username = payload.username.unwrap_or_default();
-    match db::google_login_account(&app.db, &payload.email, &username, &payload.firebase_uid).await {
-        Ok(account) => Json(serde_json::json!({ "success": true, "account": account })).into_response(),
+    match db::google_login_account(&app.db, &verified_email, &username, &verified_uid).await {
+        Ok(account) => {
+            let session_token = db::create_session(&app.db, &account.email).await.unwrap_or_default();
+            Json(serde_json::json!({ "success": true, "account": account, "session_token": session_token })).into_response()
+        }
         Err(err) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "success": false, "error": err })),
@@ -1775,14 +2122,43 @@ async fn api_account_google(
 
 #[derive(serde::Deserialize)]
 struct ApiOneTimeCodeReq {
+    #[serde(default)]
     email: String,
 }
 
 async fn api_account_one_time_code(
     State(app): State<App>,
+    headers: HeaderMap,
     Json(payload): Json<ApiOneTimeCodeReq>,
 ) -> Response {
-    match db::generate_login_code(&app.db, &payload.email).await {
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація" })),
+            ).into_response();
+        }
+    };
+
+    let session_user = match db::get_session_user(&app.db, &token).await {
+        Ok(Some(u)) => u,
+        _ => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "success": false, "error": "Сесія завершена, увійдіть знову" })),
+            ).into_response();
+        }
+    };
+
+    if !payload.email.trim().is_empty() && payload.email.trim().to_lowercase() != session_user.email {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "success": false, "error": "Немає доступу до цього акаунту" })),
+        ).into_response();
+    }
+
+    match db::generate_login_code(&app.db, &session_user.email).await {
         Ok(code) => Json(serde_json::json!({ "success": true, "code": code, "expires_in": 900 })).into_response(),
         Err(err) => (
             StatusCode::BAD_REQUEST,
@@ -1801,7 +2177,10 @@ async fn api_account_code_login(
     Json(payload): Json<ApiCodeLoginReq>,
 ) -> Response {
     match db::login_with_code(&app.db, &payload.code).await {
-        Ok(account) => Json(serde_json::json!({ "success": true, "account": account })).into_response(),
+        Ok(account) => {
+            let session_token = db::create_session(&app.db, &account.email).await.unwrap_or_default();
+            Json(serde_json::json!({ "success": true, "account": account, "session_token": session_token })).into_response()
+        }
         Err(err) => (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "success": false, "error": err })),
@@ -1809,23 +2188,15 @@ async fn api_account_code_login(
     }
 }
 
-async fn api_account_profile(
-    State(app): State<App>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    let email = match q.get("email") {
-        Some(e) if !e.trim().is_empty() => e.trim().to_lowercase(),
-        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "Потрібен email" }))).into_response(),
-    };
-
+async fn build_profile_json(app: &App, email: &str) -> Response {
     let row = sqlx::query(
         r#"
-        SELECT id, email, username, gold, score, fish, big_fish,
+        SELECT id, email, username, COALESCE(role, 'player') as role, gold, score, fish, big_fish,
                inventory, tools, houses, last_x, last_y, created_at, last_login
         FROM accounts WHERE email = ?
         "#
     )
-    .bind(&email)
+    .bind(email)
     .fetch_optional(&app.db)
     .await;
 
@@ -1835,11 +2206,16 @@ async fn api_account_profile(
             let tools_str: String = r.get("tools");
             let inventory: Vec<u32> = serde_json::from_str(&inv_str).unwrap_or_default();
             let tools: Vec<i32> = serde_json::from_str(&tools_str).unwrap_or_default();
+            let raw_role: String = r.get("role");
+            let role = if db::is_owner_email(email) {
+                "owner".to_string()
+            } else {
+                db::normalize_role(&raw_role).to_string()
+            };
 
-            // Check if player is currently online
             let is_online = {
                 let w = app.world.lock().await;
-                w.players.values().any(|c| c.account_email.as_deref() == Some(&email))
+                w.players.values().any(|c| c.account_email.as_deref() == Some(email))
             };
 
             Json(serde_json::json!({
@@ -1848,6 +2224,7 @@ async fn api_account_profile(
                     "id": r.get::<i64, _>("id"),
                     "email": r.get::<String, _>("email"),
                     "username": r.get::<String, _>("username"),
+                    "role": role,
                     "gold": r.get::<i64, _>("gold"),
                     "score": r.get::<i64, _>("score"),
                     "fish": r.get::<i64, _>("fish"),
@@ -1866,4 +2243,47 @@ async fn api_account_profile(
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Акаунт не знайдено" }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))).into_response(),
     }
+}
+
+async fn api_account_me(State(app): State<App>, headers: HeaderMap) -> Response {
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Не авторизовано" }))).into_response(),
+    };
+    let user = match db::get_session_user(&app.db, &token).await {
+        Ok(Some(u)) => u,
+        _ => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Сесія недійсна" }))).into_response(),
+    };
+    build_profile_json(&app, &user.email).await
+}
+
+async fn api_account_profile(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let email = match q.get("email") {
+        Some(e) if !e.trim().is_empty() => e.trim().to_lowercase(),
+        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "Потрібен email" }))).into_response(),
+    };
+
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Потрібна авторизація" }))).into_response(),
+    };
+
+    let allowed = if let Some(admin_key) = &app.admin_key {
+        constant_time_compare(admin_key, &token)
+    } else {
+        false
+    };
+
+    if !allowed {
+        match db::get_session_user(&app.db, &token).await {
+            Ok(Some(user)) if user.email == email || db::role_level(&user.role) >= db::role_level("moderator") => {}
+            _ => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Сесія недійсна" }))).into_response(),
+        }
+    }
+
+    build_profile_json(&app, &email).await
 }
