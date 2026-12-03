@@ -29,11 +29,15 @@ pub fn text_c(font: &Font, s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text(font, s, cx - text_w(font, s, size) / 2.0, y, size, color);
 }
 pub fn label(font: &Font, s: &str, cx: f32, y: f32, size: f32) {
+    label_col(font, s, cx, y, size, WHITE);
+}
+
+pub fn label_col(font: &Font, s: &str, cx: f32, y: f32, size: f32, color: Color) {
     let w = text_w(font, s, size);
     for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
         text(font, s, cx - w / 2.0 + dx, y + dy, size, ha(0x000000, 0.85));
     }
-    text(font, s, cx - w / 2.0, y, size, WHITE);
+    text(font, s, cx - w / 2.0, y, size, color);
 }
 
 pub fn draw_tile(map: &Map, tx: i32, ty: i32, sx: f32, sy: f32, ts: f32, u: f32, now: f64, bridge: bool) {

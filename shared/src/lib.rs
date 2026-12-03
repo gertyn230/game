@@ -57,6 +57,8 @@ pub struct Ban {
     pub banned_at: i64,
     pub expires_at: Option<i64>, // None = permanent
     pub banned_by: String,
+    #[serde(default)]
+    pub account_email: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -72,6 +74,8 @@ pub struct Mute {
 pub struct PlayerState {
     pub id: u32,
     pub name: String,
+    #[serde(default = "default_role")]
+    pub role: String,
     pub x: f32,
     pub y: f32,
     /// 0 вниз, 1 вверх, 2 влево, 3 вправо
@@ -82,6 +86,26 @@ pub struct PlayerState {
     pub coat: bool,
     /// 0 ничего, 1 копьё, 2 топор, 3 кирка
     pub held: u8,
+}
+
+pub fn role_tag(role: &str) -> &'static str {
+    match role {
+        "owner" => "[OWNER] ",
+        "developer" => "[DEV] ",
+        "admin" => "[ADMIN] ",
+        "moderator" => "[MOD] ",
+        _ => "",
+    }
+}
+
+pub fn role_color_hex(role: &str) -> u32 {
+    match role {
+        "owner" => 0xffd666,
+        "developer" => 0xd8b4fe,
+        "admin" => 0x86efac,
+        "moderator" => 0x7dd3fc,
+        _ => 0xffffff,
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -170,6 +194,7 @@ pub enum ClientMsg {
     Post { item: u8, qty: u32, price: u32 },
     Buy { id: u32 },
     Withdraw { id: u32 },
+    Report { target: String, reason: String },
 }
 
 #[derive(Serialize, Deserialize, Debug)]

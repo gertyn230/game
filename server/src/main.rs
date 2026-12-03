@@ -529,24 +529,49 @@ async fn api_ban(State(app): State<App>, headers: HeaderMap, Json(req): Json<Ban
         now + h.saturating_mul(3600)
     });
 
+    // Знайти email акаунту (спочатку серед онлайн гравців, потім у БД)
+    let online_email = {
+        let w = app.world.lock().await;
+        w.players
+            .values()
+            .find(|c| c.state.name == player_name)
+            .and_then(|c| c.account_email.clone())
+    };
+    let account_email = match online_email {
+        Some(e) => Some(e),
+        None => db::find_email_by_username(&app.db, &player_name).await,
+    };
+
     let ban = Ban {
         player_name: player_name.clone(),
         reason: reason.clone(),
         banned_at: now,
         expires_at,
         banned_by: banned_by.clone(),
+        account_email: account_email.clone(),
     };
 
     {
         let mut w = app.world.lock().await;
 
-        // Видалити старий бан якщо є
-        w.bans.retain(|b| b.player_name != player_name);
+        // Видалити старий бан якщо є (по ніку або email)
+        w.bans.retain(|b| {
+            b.player_name != player_name
+                && !(account_email.is_some() && b.account_email.as_deref() == account_email.as_deref())
+        });
         w.bans.push(ban.clone());
 
-        // Відключити гравця якщо він онлайн та заблокувати його IP
-        let player_info = w.players.iter().find(|(_, c)| c.state.name == player_name).map(|(id, c)| (*id, c.ip.clone()));
-        if let Some((pid, ip)) = player_info {
+        // Відключити гравця якщо він онлайн (по ніку або email) та заблокувати його IP
+        let pids: Vec<(u32, String)> = w
+            .players
+            .iter()
+            .filter(|(_, c)| {
+                c.state.name == player_name
+                    || (account_email.is_some() && c.account_email.as_deref() == account_email.as_deref())
+            })
+            .map(|(id, c)| (*id, c.ip.clone()))
+            .collect();
+        for (pid, ip) in pids {
             if !ip.is_empty() && ip != "127.0.0.1" {
                 w.banned_ips.insert(ip, reason.clone());
             }
@@ -580,7 +605,11 @@ async fn api_unban(State(app): State<App>, headers: HeaderMap, Json(req): Json<U
     let removed = {
         let mut w = app.world.lock().await;
         let before = w.bans.len();
-        w.bans.retain(|b| b.player_name != player_name);
+        let needle_lc = player_name.trim().to_lowercase();
+        w.bans.retain(|b| {
+            b.player_name != player_name
+                && b.account_email.as_deref().map(|e| e.to_lowercase() != needle_lc).unwrap_or(true)
+        });
         before != w.bans.len()
     };
 
@@ -882,6 +911,7 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
                 state: PlayerState {
                     id,
                     name: format!("Игрок{id}"),
+                    role: "player".to_string(),
                     x: 20.5,
                     y: 20.5,
                     face: 0,
@@ -971,6 +1001,53 @@ fn reply(conn: &Conn, m: &ServerMsg) {
     let _ = conn.tx.send(enc(m));
 }
 
+fn find_active_ban(w: &World, name: &str, email: Option<&str>) -> Option<Ban> {
+    let now = chrono::Utc::now().timestamp();
+    let email_lc = email.map(|e| e.trim().to_lowercase());
+    w.bans
+        .iter()
+        .find(|b| {
+            let active = b.expires_at.is_none() || b.expires_at.unwrap() > now;
+            if !active {
+                return false;
+            }
+            let name_match = !name.is_empty() && b.player_name == name;
+            let email_match = match (&email_lc, &b.account_email) {
+                (Some(a), Some(be)) => !be.is_empty() && be.eq_ignore_ascii_case(a),
+                _ => false,
+            };
+            name_match || email_match
+        })
+        .cloned()
+}
+
+fn apply_authenticated_account(
+    w: &mut World,
+    id: u32,
+    account: shared::AccountData,
+    device_info: Option<DeviceInfo>,
+) {
+    if let Some(ban) = find_active_ban(w, &account.username, Some(&account.email)) {
+        let reason = format!("Акаунт заблоковано: {}. Забанив: {}", ban.reason, ban.banned_by);
+        if let Some(c) = w.players.get(&id) {
+            reply(c, &ServerMsg::AuthFailed { reason });
+        }
+        return;
+    }
+    if let Some(c) = w.players.get_mut(&id) {
+        c.account_email = Some(account.email.clone());
+        c.state.name = account.username.clone();
+        c.state.role = account.role.clone();
+        c.score = account.score;
+        c.fish = account.fish;
+        c.big = account.big_fish;
+        c.state.x = account.x;
+        c.state.y = account.y;
+        c.device = device_info;
+        reply(c, &ServerMsg::AuthSuccess { account });
+    }
+}
+
 async fn handle_msg(app: &App, id: u32, text: &str) {
     let Ok(msg) = serde_json::from_str::<ClientMsg>(text) else { return };
     let mut w = app.world.lock().await;
@@ -980,17 +1057,16 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
     match msg {
         ClientMsg::Join { name, device_info } => {
             if let Some(n) = clean_name(&name) {
-                // Перевірка бану
+                // Перевірка бану (по ніку або прив'язаному email акаунту)
                 let now = chrono::Utc::now().timestamp();
-                if let Some(ban) = w.bans.iter().find(|b| b.player_name == n) {
-                    if ban.expires_at.is_none() || ban.expires_at.unwrap() > now {
-                        let reason = format!("Ви заблоковані: {}. Забанив: {}", ban.reason, ban.banned_by);
-                        if let Some(c) = w.players.get(&id) {
-                            reply(c, &ServerMsg::Err { text: reason });
-                        }
-                        w.players.remove(&id);
-                        return;
+                let cur_email = w.players.get(&id).and_then(|c| c.account_email.clone());
+                if let Some(ban) = find_active_ban(&w, &n, cur_email.as_deref()) {
+                    let reason = format!("Ви заблоковані: {}. Забанив: {}", ban.reason, ban.banned_by);
+                    if let Some(c) = w.players.get(&id) {
+                        reply(c, &ServerMsg::Err { text: reason });
                     }
+                    w.players.remove(&id);
+                    return;
                 }
 
                 // Перевірка кіку (cooldown щоб уникнути миттєвого автоперепідключення)
@@ -1148,14 +1224,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::register_account(&app.db, &email, &username, &password).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => {
-                    if let Some(c) = w.players.get_mut(&id) {
-                        c.account_email = Some(account.email.clone());
-                        c.state.name = account.username.clone();
-                        c.device = device_info;
-                        reply(c, &ServerMsg::AuthSuccess { account });
-                    }
-                }
+                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1182,19 +1251,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::login_account(&app.db, &email, &password).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => {
-                    if let Some(c) = w.players.get_mut(&id) {
-                        c.account_email = Some(account.email.clone());
-                        c.state.name = account.username.clone();
-                        c.score = account.score;
-                        c.fish = account.fish;
-                        c.big = account.big_fish;
-                        c.state.x = account.x;
-                        c.state.y = account.y;
-                        c.device = device_info;
-                        reply(c, &ServerMsg::AuthSuccess { account });
-                    }
-                }
+                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1207,19 +1264,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::google_login_account(&app.db, &email, &username, &firebase_uid).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => {
-                    if let Some(c) = w.players.get_mut(&id) {
-                        c.account_email = Some(account.email.clone());
-                        c.state.name = account.username.clone();
-                        c.score = account.score;
-                        c.fish = account.fish;
-                        c.big = account.big_fish;
-                        c.state.x = account.x;
-                        c.state.y = account.y;
-                        c.device = device_info;
-                        reply(c, &ServerMsg::AuthSuccess { account });
-                    }
-                }
+                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1232,19 +1277,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::login_with_code(&app.db, &code).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => {
-                    if let Some(c) = w.players.get_mut(&id) {
-                        c.account_email = Some(account.email.clone());
-                        c.state.name = account.username.clone();
-                        c.score = account.score;
-                        c.fish = account.fish;
-                        c.big = account.big_fish;
-                        c.state.x = account.x;
-                        c.state.y = account.y;
-                        c.device = device_info;
-                        reply(c, &ServerMsg::AuthSuccess { account });
-                    }
-                }
+                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1288,6 +1321,43 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::AuthFailed { reason: "Спочатку увійдіть в акаунт".to_string() });
                 }
+            }
+        }
+        ClientMsg::Report { target, reason } => {
+            let Some(c) = w.players.get(&id) else { return };
+            let client_ip = c.ip.clone();
+            let reporter_name = c.state.name.clone();
+            let reporter_email = c.account_email.clone().unwrap_or_default();
+
+            // Rate limit: max 3 reports per 5 minutes per IP
+            let entry = w.ticket_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
+            if entry.1.elapsed().as_secs() > 300 {
+                entry.0 = 0;
+                entry.1 = Instant::now();
+            }
+            entry.0 += 1;
+            if entry.0 > 3 {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Забагато скарг. Зачекайте кілька хвилин.".to_string() });
+                }
+                return;
+            }
+            drop(w);
+
+            let clean_target: String = target.trim().chars().take(32).collect();
+            let clean_reason: String = reason.trim().chars().take(300).collect();
+            if clean_target.is_empty() || clean_reason.is_empty() {
+                return;
+            }
+
+            let subject = format!("Скарга на {}", clean_target);
+            let body = format!("Гравець {} поскаржився з гри на {}: {}", reporter_name, clean_target, clean_reason);
+            let _ = db::create_ticket(&app.db, &reporter_name, &reporter_email, "скарга", &subject, &body).await;
+            let _ = db::add_log(&app.db, &reporter_name, &format!("Репорт з гри на {}: {}", clean_target, clean_reason)).await;
+
+            let w = app.world.lock().await;
+            if let Some(c) = w.players.get(&id) {
+                reply(c, &ServerMsg::Err { text: format!("✅ Скаргу на {} надіслано модераторам!", clean_target) });
             }
         }
     }

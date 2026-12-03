@@ -54,6 +54,9 @@ pub enum Cmd {
     AccountSwitchModeTab(u8),
     AccountStartGame,
     AccountCloseModal,
+    // Репорт гравця з гри
+    ReportSelect(u32),
+    ReportSend(u8),
 }
 
 pub struct Btn {
@@ -74,6 +77,7 @@ pub struct Ui {
     pub mk_item: usize,
     pub mk_qty: u32,
     pub mk_price: u32,
+    pub report_target: Option<(u32, String)>,
 }
 
 impl Ui {

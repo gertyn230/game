@@ -231,6 +231,7 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
         CREATE TABLE IF NOT EXISTS bans (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             player_name TEXT NOT NULL,
+            account_email TEXT DEFAULT '',
             reason TEXT NOT NULL,
             banned_by TEXT NOT NULL,
             banned_at INTEGER NOT NULL,
@@ -243,6 +244,10 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     )
     .execute(&pool)
     .await?;
+
+    let _ = sqlx::query("ALTER TABLE bans ADD COLUMN account_email TEXT DEFAULT ''")
+        .execute(&pool)
+        .await;
 
     sqlx::query(
         r#"
@@ -1359,20 +1364,37 @@ pub async fn set_account_role(
     Ok(res.rows_affected() > 0)
 }
 
+pub async fn find_email_by_username(pool: &SqlitePool, username: &str) -> Option<String> {
+    let uname = username.trim();
+    if uname.is_empty() {
+        return None;
+    }
+    sqlx::query_scalar::<_, String>("SELECT email FROM accounts WHERE LOWER(username) = LOWER(?) LIMIT 1")
+        .bind(uname)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+}
+
 pub async fn record_ban(pool: &SqlitePool, ban: &Ban) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    // Деактивувати попередні активні бани цього гравця
-    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE player_name = ? AND active = 1")
+    let email_str = ban.account_email.as_deref().unwrap_or("").trim().to_lowercase();
+    // Деактивувати попередні активні бани цього гравця (по ніку або email)
+    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE (player_name = ? OR (? != '' AND LOWER(COALESCE(account_email, '')) = ?)) AND active = 1")
         .bind(now)
         .bind(&ban.banned_by)
         .bind(&ban.player_name)
+        .bind(&email_str)
+        .bind(&email_str)
         .execute(pool)
         .await?;
 
     sqlx::query(
-        "INSERT INTO bans (player_name, reason, banned_by, banned_at, expires_at, active) VALUES (?, ?, ?, ?, ?, 1)"
+        "INSERT INTO bans (player_name, account_email, reason, banned_by, banned_at, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, 1)"
     )
     .bind(&ban.player_name)
+    .bind(&email_str)
     .bind(&ban.reason)
     .bind(&ban.banned_by)
     .bind(ban.banned_at)
@@ -1383,12 +1405,14 @@ pub async fn record_ban(pool: &SqlitePool, ban: &Ban) -> Result<(), sqlx::Error>
     Ok(())
 }
 
-pub async fn deactivate_ban(pool: &SqlitePool, player_name: &str, unbanned_by: &str) -> Result<(), sqlx::Error> {
+pub async fn deactivate_ban(pool: &SqlitePool, player_or_email: &str, unbanned_by: &str) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE player_name = ? AND active = 1")
+    let needle = player_or_email.trim();
+    sqlx::query("UPDATE bans SET active = 0, unbanned_at = ?, unbanned_by = ? WHERE (player_name = ? OR LOWER(COALESCE(account_email, '')) = LOWER(?)) AND active = 1")
         .bind(now)
         .bind(unbanned_by)
-        .bind(player_name)
+        .bind(needle)
+        .bind(needle)
         .execute(pool)
         .await?;
     Ok(())
@@ -1402,19 +1426,23 @@ pub async fn load_active_bans(pool: &SqlitePool) -> Result<Vec<Ban>, sqlx::Error
         .await;
 
     let rows = sqlx::query(
-        "SELECT player_name, reason, banned_at, expires_at, banned_by FROM bans WHERE active = 1 ORDER BY id DESC"
+        "SELECT player_name, COALESCE(account_email, '') as account_email, reason, banned_at, expires_at, banned_by FROM bans WHERE active = 1 ORDER BY id DESC"
     )
     .fetch_all(pool)
     .await?;
 
     Ok(rows
         .iter()
-        .map(|r| Ban {
-            player_name: r.get("player_name"),
-            reason: r.get("reason"),
-            banned_at: r.get("banned_at"),
-            expires_at: r.get("expires_at"),
-            banned_by: r.get("banned_by"),
+        .map(|r| {
+            let em: String = r.get("account_email");
+            Ban {
+                player_name: r.get("player_name"),
+                reason: r.get("reason"),
+                banned_at: r.get("banned_at"),
+                expires_at: r.get("expires_at"),
+                banned_by: r.get("banned_by"),
+                account_email: if em.trim().is_empty() { None } else { Some(em) },
+            }
         })
         .collect())
 }

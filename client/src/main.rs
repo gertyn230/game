@@ -1231,6 +1231,28 @@ async fn main() {
                     acc_ui.status = Some("Ви вийшли з акаунту".to_string());
                     g.say("Ви вийшли з акаунту", now);
                 }
+                Cmd::ReportSelect(pid) => {
+                    if let Some(peer) = others.get(&pid) {
+                        ui.report_target = Some((pid, peer.st.name.clone()));
+                    }
+                }
+                Cmd::ReportSend(idx) => {
+                    if idx == 255 {
+                        ui.report_target = None;
+                    } else if let Some((_, target_name)) = ui.report_target.take() {
+                        let reasons = [
+                            "Чіти / Порушення правил",
+                            "Спам / Образи",
+                            "Гріферство / Перешкода грі",
+                            "Інше порушення",
+                        ];
+                        let reason = reasons.get(idx as usize).copied().unwrap_or("Порушення правил");
+                        net.send(ClientMsg::Report {
+                            target: target_name,
+                            reason: reason.to_string(),
+                        });
+                    }
+                }
                 Cmd::AccountChangePassword => {
                     if acc_ui.mode == 2 {
                         if acc_ui.password.is_empty() || acc_ui.new_password.is_empty() {
@@ -1402,7 +1424,7 @@ async fn main() {
             draw_fire(sx, sy, u, now);
         }
         let me_row = py.floor() as i32;
-        let mut labels: Vec<(String, f32, f32)> = vec![];
+        let mut labels: Vec<(String, f32, f32, Color)> = vec![];
         // Малюємо "могилу" з речами після смерті
         if let Some((dx, dy, _, _)) = g.death_drop {
             let (sx, sy) = wp(dx, dy);
@@ -1410,7 +1432,7 @@ async fn main() {
             let pulse = ((now * 2.0).sin() * 0.3 + 0.7) as f32;
             draw_rectangle(sx - 6.0 * u, sy - 6.0 * u, 12.0 * u, 12.0 * u, Color::new(0.6, 0.4, 0.2, pulse));
             draw_rectangle_lines(sx - 6.0 * u, sy - 6.0 * u, 12.0 * u, 12.0 * u, 1.5, Color::new(1.0, 0.8, 0.3, pulse));
-            labels.push((texts.pick_up_items.into(), sx, sy - 10.0 * u));
+            labels.push((texts.pick_up_items.into(), sx, sy - 10.0 * u, WHITE));
         }
         let swing = g.fx.as_ref().and_then(|f| {
             let p = ((now - f.t) / 0.26) as f32;
@@ -1433,7 +1455,7 @@ async fn main() {
                     let (sx, sy) = wp(m.x, m.y);
                     draw_mob(m, sx, sy, u, now);
                     if m.kind == game::MobKind::Pet && m.dead == 0.0 {
-                        labels.push((texts.pet_friend.into(), sx, sy - 11.0 * u));
+                        labels.push((texts.pet_friend.into(), sx, sy - 11.0 * u, WHITE));
                     }
                 }
                 for o in others.values() {
@@ -1448,11 +1470,14 @@ async fn main() {
                         swing: None,
                     };
                     let (lx, ly) = person(ox, oy, k, now, &lk);
-                    labels.push((o.st.name.clone(), lx, ly));
+                    let display_name = format!("{}{}", shared::role_tag(&o.st.role), o.st.name);
+                    labels.push((display_name, lx, ly, hx(shared::role_color_hex(&o.st.role))));
                 }
                 let lk = Look { body: my_color, face: g.face, moving: g.moving, coat: g.tool(Tl::Coat), held, boat: g.in_boat, swing };
                 let (lx, ly) = person(cx, cy, k, now, &lk);
-                labels.push((name.clone(), lx, ly));
+                let my_role = acc_ui.active.as_ref().map(|a| a.role.as_str()).unwrap_or("player");
+                let my_display = format!("{}{}", shared::role_tag(my_role), name);
+                labels.push((my_display, lx, ly, hx(shared::role_color_hex(my_role))));
             }
         }
         if let Some(f) = &g.fx {
@@ -1565,8 +1590,8 @@ async fn main() {
                 draw_line(rx, ry, rx - 2.0, ry + 9.0 * u, 1.5, ha(0xbed2ff, 0.55));
             }
         }
-        for (s, x, y) in &labels {
-            label(&font, s, *x, *y, ts * 0.3);
+        for (s, x, y, col) in &labels {
+            label_col(&font, s, *x, *y, ts * 0.3, *col);
         }
 
         // ---------- интерфейс ----------
@@ -1588,7 +1613,9 @@ async fn main() {
         text(&font, &format!("{}: {} ({})", texts.online, online.max(usize::from(connected)), status), pad + fs * 1.0, ly, fs * 0.9, WHITE);
         for o in others.values().take(5) {
             ly += fs * 1.1;
-            text(&font, &format!("• {}", o.st.name), pad + fs * 0.6, ly, fs * 0.85, ha(0xffffff, 0.9));
+            let tag = shared::role_tag(&o.st.role);
+            let col = hx(shared::role_color_hex(&o.st.role));
+            text(&font, &format!("• {}{}", tag, o.st.name), pad + fs * 0.6, ly, fs * 0.85, Color::new(col.r, col.g, col.b, 0.95));
         }
         // мини-карта + очки
         let ms = base * 0.2;
@@ -1746,7 +1773,7 @@ async fn main() {
                 text_c(&font, hint_str, sw / 2.0, bar_y + bar_h * 0.65, hint_fs, Color::from_rgba(226, 232, 240, 240));
             }
         } else {
-            draw_menu(&mut ui, &font, &g, now, sw, sh, fs, &market, &posted, my_id, &board_score, &board_fish, &settings, texts, &acc_ui);
+            draw_menu(&mut ui, &font, &g, now, sw, sh, fs, &market, &posted, my_id, &board_score, &board_fish, &settings, texts, &acc_ui, &others);
         }
         // джойстик (лише для мобільних)
         if is_mobile && joy_id.is_some() && !ui.menu {
@@ -2327,6 +2354,7 @@ fn draw_menu(
     settings: &Settings,
     texts: &Texts,
     acc_ui: &AccountUiState,
+    others: &HashMap<u32, Other>,
 ) {
     let pad = fs * 0.6;
     let p = Rect::new(sw * 0.03, sh * 0.03, sw * 0.94, sh * 0.94);
@@ -2625,13 +2653,17 @@ fn draw_menu(
             }
         }
         3 => {
+            let left_w = body.w * 0.48;
+            let right_x = body.x + left_w + pad;
+            let right_w = body.w - left_w - pad;
+
             let mut y = body.y + fs;
             text(font, texts.best_score, body.x, y, fs * 1.1, hx(0xe0c060));
             for (i, (n, s)) in board_score.iter().enumerate() {
                 y += fs * 1.4;
                 text(font, &format!("{}. {} — {}", i + 1, n, s), body.x + pad, y, fs, WHITE);
             }
-            y += fs * 2.4;
+            y += fs * 2.2;
             text(font, texts.best_fishers, body.x, y, fs * 1.1, hx(0x6aa0d0));
             for (i, (n, big, cnt)) in board_fish.iter().enumerate() {
                 y += fs * 1.4;
@@ -2639,6 +2671,109 @@ fn draw_menu(
             }
             if board_score.is_empty() {
                 text(font, texts.leaderboard_pending, body.x, y + fs * 2.0, fs * 0.9, ha(0xffffff, 0.6));
+            }
+
+            // Права колонка: Гравці онлайн & Репорт порушника
+            draw_rectangle(right_x, body.y, right_w, body.h, ha(0x141715, 0.85));
+            draw_rectangle_lines(right_x, body.y, right_w, body.h, 1.5, hx(0x4a4f44));
+            let mut ry = body.y + fs * 1.3;
+            let online_title = match settings.language {
+                Language::Ukrainian => "Гравці онлайн (Скарга)",
+                Language::English => "Online Players (Report)",
+                Language::Russian => "Игроки онлайн (Жалоба)",
+            };
+            text(font, online_title, right_x + pad, ry, fs * 1.05, hx(0xf59e0b));
+
+            if let Some((_tid, target_name)) = &ui.report_target {
+                ry += fs * 1.8;
+                let prompt = match settings.language {
+                    Language::Ukrainian => format!("Скарга на: {}", target_name),
+                    Language::English => format!("Report player: {}", target_name),
+                    Language::Russian => format!("Жалоба на: {}", target_name),
+                };
+                text(font, &prompt, right_x + pad, ry, fs * 0.95, WHITE);
+                let reasons: [&str; 4] = match settings.language {
+                    Language::Ukrainian => [
+                        "1. Чіти / Порушення правил",
+                        "2. Спам / Образи",
+                        "3. Гріферство / Перешкода",
+                        "4. Інше порушення",
+                    ],
+                    Language::English => [
+                        "1. Cheats / Exploits",
+                        "2. Spam / Harassment",
+                        "3. Griefing / Blocking",
+                        "4. Other violation",
+                    ],
+                    Language::Russian => [
+                        "1. Читы / Нарушение правил",
+                        "2. Спам / Оскорбления",
+                        "3. Гриферство / Помеха",
+                        "4. Другое нарушение",
+                    ],
+                };
+                for (idx, rlabel) in reasons.iter().enumerate() {
+                    ry += fs * 2.3;
+                    ui.button(
+                        font,
+                        Rect::new(right_x + pad, ry - fs * 1.5, right_w - pad * 2.0, fs * 1.9),
+                        rlabel,
+                        Cmd::ReportSend(idx as u8),
+                        true,
+                        0x8a3b2e,
+                        fs * 0.85,
+                    );
+                }
+                ry += fs * 2.5;
+                let cancel_lbl = match settings.language {
+                    Language::Ukrainian => "Скасувати",
+                    Language::English => "Cancel",
+                    Language::Russian => "Отмена",
+                };
+                ui.button(
+                    font,
+                    Rect::new(right_x + pad, ry - fs * 1.5, right_w - pad * 2.0, fs * 1.9),
+                    cancel_lbl,
+                    Cmd::ReportSend(255),
+                    true,
+                    0x334155,
+                    fs * 0.85,
+                );
+            } else if others.is_empty() {
+                ry += fs * 1.8;
+                let empty_lbl = match settings.language {
+                    Language::Ukrainian => "Інших гравців зараз немає",
+                    Language::English => "No other players online",
+                    Language::Russian => "Других игроков сейчас нет",
+                };
+                text(font, empty_lbl, right_x + pad, ry, fs * 0.9, ha(0xffffff, 0.55));
+            } else {
+                let mut sorted_peers: Vec<&Other> = others.values().collect();
+                sorted_peers.sort_by(|a, b| a.st.name.cmp(&b.st.name));
+                let report_btn_lbl = match settings.language {
+                    Language::Ukrainian => "⚠ Скарга",
+                    Language::English => "⚠ Report",
+                    Language::Russian => "⚠ Жалоба",
+                };
+                for peer in sorted_peers.into_iter().take(10) {
+                    ry += fs * 2.2;
+                    if ry > body.y + body.h - fs * 0.8 {
+                        break;
+                    }
+                    let tag = shared::role_tag(&peer.st.role);
+                    let col = hx(shared::role_color_hex(&peer.st.role));
+                    text(font, &format!("{}{}", tag, peer.st.name), right_x + pad, ry, fs * 0.92, col);
+                    let bw = fs * 6.2;
+                    ui.button(
+                        font,
+                        Rect::new(right_x + right_w - pad - bw, ry - fs * 1.35, bw, fs * 1.8),
+                        report_btn_lbl,
+                        Cmd::ReportSelect(peer.st.id),
+                        true,
+                        0x8a3b2e,
+                        fs * 0.78,
+                    );
+                }
             }
         }
         4 => {
