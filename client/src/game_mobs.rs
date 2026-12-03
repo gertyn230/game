@@ -394,16 +394,18 @@ impl Game {
         if wolf_bites > 0.0 {
             self.hp -= wolf_bites;
             self.say(texts.wolf_bites, now);
-            // Ефект крові при атаці
-            self.particles.emit_burst(player_x, player_y, ParticleType::Blood);
+            // Акуратні піксельні краплі крові з обмеженням частоти
+            if rand::gen_range(0.0, 1.0) < dt * 7.0 {
+                self.particles.emit(player_x, player_y, ParticleType::Blood, 3);
+            }
         }
 
         if bear_attacks > 0.0 {
             self.hp -= bear_attacks;
             self.say(texts.bear_attacks, now);
-            // Більше крові при атаці ведмедя
-            self.particles.emit_burst(player_x, player_y, ParticleType::Blood);
-            self.particles.emit_burst(player_x, player_y, ParticleType::Blood);
+            if rand::gen_range(0.0, 1.0) < dt * 9.0 {
+                self.particles.emit(player_x, player_y, ParticleType::Blood, 5);
+            }
         }
 
         // Видалити мертвих тварин (після 120 секунд)
