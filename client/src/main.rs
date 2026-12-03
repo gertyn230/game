@@ -975,7 +975,7 @@ async fn main() {
             cmds.push(if ui.menu { Cmd::Close } else { Cmd::Settings });
         }
         // ---------- ввод ----------
-        let typing = name_edit.is_some() || (ui.menu && ui.rebinding.is_none());
+        let typing = name_edit.is_some() || (ui.menu && ui.rebinding.is_none()) || chat_open;
         for c in cmds {
             match c {
                 Cmd::Eat => {
