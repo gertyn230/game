@@ -434,6 +434,8 @@ async fn main() {
         .route("/api/account/one-time-code", post(api_account_one_time_code))
         .route("/api/account/code-login", post(api_account_code_login))
         .route("/api/account/profile", get(api_account_profile))
+        .route("/api/account/tickets", get(api_account_tickets))
+        .route("/api/account/delete", post(api_account_delete))
         .route("/api/promo/redeem", post(api_redeem_promo))
         .route("/api/ticket/create", post(api_create_ticket))
         .route("/api/admin/config", get(api_get_config))
@@ -1337,7 +1339,17 @@ async fn api_create_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
         }
     }
 
-    let player: String = req.player.trim().chars().take(32).collect();
+    let mut player: String = req.player.trim().chars().take(32).collect();
+    let mut email = String::new();
+    if let Some(token) = extract_auth_credential(&headers) {
+        if let Ok(Some(user)) = db::get_session_user(&app.db, &token).await {
+            email = user.email;
+            if player.is_empty() {
+                player = user.username;
+            }
+        }
+    }
+
     let ticket_type: String = req.ticket_type.trim().chars().take(32).collect();
     let subject: String = req.subject.trim().chars().take(100).collect();
     let message: String = req.message.trim().chars().take(1500).collect();
@@ -1346,7 +1358,7 @@ async fn api_create_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
         return (StatusCode::BAD_REQUEST, "Вкажіть нікнейм та текст повідомлення").into_response();
     }
 
-    match db::create_ticket(&app.db, &player, &ticket_type, &subject, &message).await {
+    match db::create_ticket(&app.db, &player, &email, &ticket_type, &subject, &message).await {
         Ok(id) => Json(serde_json::json!({
             "success": true,
             "id": id,
@@ -1446,6 +1458,8 @@ struct TicketUpdateReq {
     key: String,
     id: i64,
     status: String,
+    #[serde(default)]
+    reply: Option<String>,
 }
 
 async fn api_update_ticket(State(app): State<App>, headers: HeaderMap, Json(req): Json<TicketUpdateReq>) -> Response {
@@ -1464,9 +1478,15 @@ async fn api_update_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
         }
     };
 
-    let _ = db::add_log(&app.db, &actor, &format!("Тікет #{} -> {}", req.id, req.status)).await;
+    let reply_trimmed = req.reply.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty());
+    let log_msg = if reply_trimmed.is_some() {
+        format!("Тікет #{} -> {} (+ відповідь)", req.id, req.status)
+    } else {
+        format!("Тікет #{} -> {}", req.id, req.status)
+    };
+    let _ = db::add_log(&app.db, &actor, &log_msg).await;
 
-    match db::update_ticket_status(&app.db, req.id, &req.status).await {
+    match db::update_ticket_status(&app.db, req.id, &req.status, reply_trimmed, Some(&actor)).await {
         Ok(_) => Json(serde_json::json!({"status": "updated"})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка: {}", e)).into_response()
     }
@@ -2286,4 +2306,74 @@ async fn api_account_profile(
     }
 
     build_profile_json(&app, &email).await
+}
+
+async fn api_account_tickets(State(app): State<App>, headers: HeaderMap) -> Response {
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Потрібна авторизація" }))).into_response(),
+    };
+    let user = match db::get_session_user(&app.db, &token).await {
+        Ok(Some(u)) => u,
+        _ => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Сесія недійсна" }))).into_response(),
+    };
+
+    match db::get_user_tickets(&app.db, &user.email, &user.username).await {
+        Ok(tickets) => Json(serde_json::json!({ "success": true, "tickets": tickets })).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ApiDeleteAccountReq {
+    confirm_email: String,
+}
+
+async fn api_account_delete(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(payload): Json<ApiDeleteAccountReq>,
+) -> Response {
+    let token = match extract_auth_credential(&headers) {
+        Some(t) => t,
+        None => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація" }))).into_response(),
+    };
+    let user = match db::get_session_user(&app.db, &token).await {
+        Ok(Some(u)) => u,
+        _ => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Сесія недійсна" }))).into_response(),
+    };
+
+    if payload.confirm_email.trim().to_lowercase() != user.email {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": "Введений email не збігається з вашим акаунтом" })),
+        ).into_response();
+    }
+
+    match db::delete_account_gdpr(&app.db, &user.email).await {
+        Ok(acc_id) => {
+            // Відключити гравця з гри, якщо він зараз онлайн
+            {
+                let mut w = app.world.lock().await;
+                let online_ids: Vec<u32> = w
+                    .players
+                    .iter()
+                    .filter(|(_, c)| c.account_email.as_deref() == Some(user.email.as_str()))
+                    .map(|(id, _)| *id)
+                    .collect();
+                for pid in online_ids {
+                    if let Some(c) = w.players.get(&pid) {
+                        reply(c, &ServerMsg::Err { text: "Акаунт видалено за запитом користувача (GDPR).".to_string() });
+                    }
+                    w.players.remove(&pid);
+                }
+            }
+            let _ = db::add_log(&app.db, "system", &format!("Видалено акаунт #{} за запитом користувача (GDPR)", acc_id)).await;
+            Json(serde_json::json!({ "success": true, "message": "Акаунт та всі персональні дані остаточно видалено" })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "error": err })),
+        ).into_response(),
+    }
 }

@@ -358,6 +358,95 @@ a:hover{text-decoration:underline}
   text-decoration: none;
 }
 
+/* My Tickets History */
+.ticket-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.ticket-item {
+  background: rgba(0,0,0,0.28);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+.ticket-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ticket-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.t-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.t-status-new { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
+.t-status-work { background: rgba(255,200,61,0.18); color: #ffd666; border: 1px solid rgba(255,200,61,0.35); }
+.t-status-done { background: rgba(79,174,90,0.2); color: #86efac; border: 1px solid rgba(79,174,90,0.4); }
+.t-type { background: rgba(56,163,224,0.18); color: #7dd3fc; border: 1px solid rgba(56,163,224,0.35); }
+.ticket-reply {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(79,174,90,0.12);
+  border: 1px solid rgba(79,174,90,0.35);
+  color: #dcfce7;
+  font-size: 14px;
+}
+
+/* Danger Zone (GDPR Delete) */
+.danger-card {
+  grid-column: span 2;
+  background: rgba(239,68,68,0.06);
+  border: 1px solid rgba(239,68,68,0.28);
+  border-radius: 18px;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+@media (max-width: 820px) {
+  .danger-card { grid-column: span 1; }
+}
+.btn-danger-solid {
+  background: rgba(239,68,68,0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(239,68,68,0.45);
+  padding: 11px 20px;
+  border-radius: 12px;
+  font: 700 14.5px 'Bricolage Grotesque',sans-serif;
+  cursor: pointer;
+  transition: all .15s;
+}
+.btn-danger-solid:hover { background: #ef4444; color: #fff; }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.72);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  padding: 16px;
+}
+.modal-backdrop.open { display: flex; }
+.modal-box {
+  background: var(--soft);
+  border: 1px solid rgba(239,68,68,0.4);
+  border-radius: 22px;
+  max-width: 460px;
+  width: 100%;
+  padding: 26px;
+  box-shadow: 0 24px 48px rgba(0,0,0,0.55);
+}
+
 .btn-logout {
   background: rgba(239,68,68,0.15);
   border: 1px solid rgba(239,68,68,0.35);
@@ -654,12 +743,53 @@ footer {
           <button class="btn-primary" id="btnSubmitTicket" style="width:auto;padding:10px 24px" onclick="submitTicket()">Надіслати звернення</button>
         </div>
 
+        <!-- Історія моїх звернень та відповіді модераторів -->
+        <div class="sec-card" style="grid-column:span 2">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <h3 id="secMyTicketsTitle" style="margin-bottom:0">📋 Мої звернення та відповіді модераторів</h3>
+            <button class="btn-copy" id="btnRefreshTickets" onclick="fetchMyTickets()" style="padding:7px 14px;font-size:13px">🔄 Оновити</button>
+          </div>
+          <div class="ticket-list" id="myTicketsList">
+            <p style="color:var(--mute);font-size:14px">Завантаження ваших звернень...</p>
+          </div>
+        </div>
+
+        <!-- Видалення акаунту (GDPR / Google Play / App Store) -->
+        <div class="danger-card">
+          <div>
+            <h3 id="secDangerTitle" style="color:#fca5a5;font-size:18px;margin-bottom:4px">⚠️ Видалення акаунту (GDPR)</h3>
+            <p id="secDangerDesc" style="color:var(--mute);font-size:13.5px;max-width:620px">
+              Ви можете назавжди видалити свій акаунт та всі персональні дані (email, прогрес, інвентар, звернення) відповідно до правил GDPR, Google Play та App Store. Цю дію неможливо скасувати.
+            </p>
+          </div>
+          <button class="btn-danger-solid" id="btnOpenDeleteAccount" onclick="openDeleteModal()">🗑️ Видалити акаунт</button>
+        </div>
+
       </div>
 
     </div>
 
   </div>
 
+</div>
+
+<!-- Модальне вікно підтвердження видалення акаунту -->
+<div class="modal-backdrop" id="deleteAccountModal">
+  <div class="modal-box">
+    <h3 id="delModalTitle" style="color:#fca5a5;font-size:20px;margin-bottom:8px">🗑️ Підтвердження видалення акаунту</h3>
+    <p id="delModalDesc" style="color:var(--mute);font-size:14px;margin-bottom:14px">
+      Усі ваші дані, золото, очки прогресу, інвентар та історія тікетів будуть безповоротно видалені. Для підтвердження введіть ваш email:
+    </p>
+    <div class="alert" id="deleteAlert"></div>
+    <div class="form-group">
+      <label id="delModalLblEmail">Ваш email для підтвердження</label>
+      <input type="email" id="deleteConfirmEmail" placeholder="name@example.com">
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+      <button class="btn-copy" id="btnCancelDelete" style="background:rgba(255,255,255,0.12)" onclick="closeDeleteModal()">Скасувати</button>
+      <button class="btn-danger-solid" id="btnConfirmDelete" onclick="confirmDeleteAccount()">Видалити назавжди</button>
+    </div>
+  </div>
 </div>
 
 <footer>
@@ -731,6 +861,18 @@ const translations = {
       moderator: '⚖️ Модератор',
       player: '🌱 Гравець'
     },
+    sec_mytickets_t: '📋 Мої звернення та відповіді модераторів',
+    btn_refresh_tickets: '🔄 Оновити',
+    tickets_empty: 'Ви ще не надсилали звернень або скарг.',
+    ticket_reply_from: '💬 Відповідь від',
+    sec_danger_t: '⚠️ Видалення акаунту (GDPR)',
+    sec_danger_d: 'Ви можете назавжди видалити свій акаунт та всі персональні дані (email, прогрес, інвентар, звернення) відповідно до правил GDPR, Google Play та App Store. Цю дію неможливо скасувати.',
+    btn_open_delete: '🗑️ Видалити акаунт',
+    del_modal_t: '🗑️ Підтвердження видалення акаунту',
+    del_modal_d: 'Усі ваші дані, золото, очки прогресу, інвентар та історія тікетів будуть безповоротно видалені. Для підтвердження введіть ваш email:',
+    del_modal_lbl: 'Ваш email для підтвердження',
+    btn_cancel: 'Скасувати',
+    btn_confirm_delete: 'Видалити назавжди',
     footer: '© 2026 Pixel Village. Усі права захищено. <a href="/">Головна</a> • <a href="/updates">Оновлення</a> • <a href="/wiki">База знань</a> • <a href="/privacy">Політика конфіденційності</a> • <a href="/terms">Умови використання</a>'
   },
   en: {
@@ -795,6 +937,18 @@ const translations = {
       moderator: '⚖️ Moderator',
       player: '🌱 Player'
     },
+    sec_mytickets_t: '📋 My Tickets & Moderator Replies',
+    btn_refresh_tickets: '🔄 Refresh',
+    tickets_empty: 'You have not submitted any tickets or reports yet.',
+    ticket_reply_from: '💬 Reply from',
+    sec_danger_t: '⚠️ Account Deletion (GDPR)',
+    sec_danger_d: 'You can permanently delete your account and all personal data (email, progress, inventory, tickets) in accordance with GDPR, Google Play, and App Store rules. This action cannot be undone.',
+    btn_open_delete: '🗑️ Delete Account',
+    del_modal_t: '🗑️ Confirm Account Deletion',
+    del_modal_d: 'All your data, gold, score, inventory, and ticket history will be permanently erased. Enter your email to confirm:',
+    del_modal_lbl: 'Your email to confirm',
+    btn_cancel: 'Cancel',
+    btn_confirm_delete: 'Delete Permanently',
     footer: '© 2026 Pixel Village. All rights reserved. <a href="/">Home</a> • <a href="/updates">Updates</a> • <a href="/wiki">Knowledge Base</a> • <a href="/privacy">Privacy Policy</a> • <a href="/terms">Terms of Service</a>'
   },
   ru: {
@@ -859,6 +1013,18 @@ const translations = {
       moderator: '⚖️ Модератор',
       player: '🌱 Игрок'
     },
+    sec_mytickets_t: '📋 Мои обращения и ответы модераторов',
+    btn_refresh_tickets: '🔄 Обновить',
+    tickets_empty: 'Вы ещё не отправляли обращений или жалоб.',
+    ticket_reply_from: '💬 Ответ от',
+    sec_danger_t: '⚠️ Удаление аккаунта (GDPR)',
+    sec_danger_d: 'Вы можете навсегда удалить свой аккаунт и все персональные данные (email, прогресс, инвентарь, обращения) согласно правилам GDPR, Google Play и App Store. Это действие необратимо.',
+    btn_open_delete: '🗑️ Удалить аккаунт',
+    del_modal_t: '🗑️ Подтверждение удаления аккаунта',
+    del_modal_d: 'Все ваши данные, золото, очки прогресса, инвентарь и история тикетов будут безвозвратно удалены. Для подтверждения введите ваш email:',
+    del_modal_lbl: 'Ваш email для подтверждения',
+    btn_cancel: 'Отмена',
+    btn_confirm_delete: 'Удалить навсегда',
     footer: '© 2026 Pixel Village. Все права защищены. <a href="/">Главная</a> • <a href="/updates">Обновления</a> • <a href="/wiki">База знаний</a> • <a href="/privacy">Политика конфиденциальности</a> • <a href="/terms">Условия использования</a>'
   }
 };
@@ -932,7 +1098,20 @@ function setLang(lang) {
   if (el('footerText')) el('footerText').innerHTML = t.footer;
   if (el('btnHeaderAdmin')) el('btnHeaderAdmin').textContent = t.btn_admin_short;
   if (el('btnBannerAdmin')) el('btnBannerAdmin').textContent = t.btn_admin_enter;
-  if (currentUser) renderRoleUI(currentUser.role || 'player');
+  if (el('secMyTicketsTitle')) el('secMyTicketsTitle').textContent = t.sec_mytickets_t;
+  if (el('btnRefreshTickets')) el('btnRefreshTickets').textContent = t.btn_refresh_tickets;
+  if (el('secDangerTitle')) el('secDangerTitle').textContent = t.sec_danger_t;
+  if (el('secDangerDesc')) el('secDangerDesc').textContent = t.sec_danger_d;
+  if (el('btnOpenDeleteAccount')) el('btnOpenDeleteAccount').textContent = t.btn_open_delete;
+  if (el('delModalTitle')) el('delModalTitle').textContent = t.del_modal_t;
+  if (el('delModalDesc')) el('delModalDesc').textContent = t.del_modal_d;
+  if (el('delModalLblEmail')) el('delModalLblEmail').textContent = t.del_modal_lbl;
+  if (el('btnCancelDelete')) el('btnCancelDelete').textContent = t.btn_cancel;
+  if (el('btnConfirmDelete')) el('btnConfirmDelete').textContent = t.btn_confirm_delete;
+  if (currentUser) {
+    renderRoleUI(currentUser.role || 'player');
+    if (cachedMyTickets) renderMyTickets(cachedMyTickets);
+  }
 }
 
 function renderRoleUI(role) {
@@ -1142,7 +1321,10 @@ async function showDashboard() {
 
   // Refresh live data & role from server
   await fetchProfile();
-  if (currentUser) fetchLoginCode();
+  if (currentUser) {
+    fetchLoginCode();
+    fetchMyTickets();
+  }
 }
 
 async function fetchProfile() {
@@ -1304,7 +1486,7 @@ async function submitTicket() {
   try {
     const res = await fetch(`${API_BASE}/api/ticket/create`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: authHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({ player: currentUser.username, ticket_type, subject, message })
     });
     const data = await res.json();
@@ -1312,11 +1494,103 @@ async function submitTicket() {
       showAlert('ticketAlert', 'Тікет успішно надіслано розробникам! Дякуємо за відгук.', false);
       document.getElementById('ticketSubject').value = '';
       document.getElementById('ticketMsg').value = '';
+      fetchMyTickets();
     } else {
       showAlert('ticketAlert', 'Не вдалося надіслати тікет');
     }
   } catch(e) {
     showAlert('ticketAlert', 'Помилка надсилання: ' + e.message);
+  }
+}
+
+let cachedMyTickets = null;
+
+function escHtml(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function fetchMyTickets() {
+  if (!currentUser || !sessionToken) return;
+  const listEl = document.getElementById('myTicketsList');
+  if (!listEl) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/account/tickets`, { headers: authHeaders() });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      cachedMyTickets = data.tickets || [];
+      renderMyTickets(cachedMyTickets);
+    }
+  } catch (e) {}
+}
+
+function renderMyTickets(tickets) {
+  const listEl = document.getElementById('myTicketsList');
+  if (!listEl) return;
+  const t = translations[currentLang] || translations.uk;
+  if (!tickets || !tickets.length) {
+    listEl.innerHTML = `<p style="color:var(--mute);font-size:14px">${escHtml(t.tickets_empty)}</p>`;
+    return;
+  }
+  listEl.innerHTML = tickets.map(item => {
+    const st = (item.status || 'нова').toLowerCase();
+    const stCls = st === 'нова' ? 't-status-new' : (st === 'в роботі' ? 't-status-work' : 't-status-done');
+    const dateStr = item.created_at ? new Date(item.created_at * 1000).toLocaleString() : '';
+    const replyHtml = item.admin_reply
+      ? `<div class="ticket-reply"><strong>${escHtml(t.ticket_reply_from)} ${escHtml(item.replied_by || 'Moderator')}:</strong><br>${escHtml(item.admin_reply)}</div>`
+      : '';
+    return `<div class="ticket-item">
+      <div class="ticket-item-head">
+        <div class="ticket-badges">
+          <span class="t-badge t-type">#${item.id} • ${escHtml(item.ticket_type)}</span>
+          <span class="t-badge ${stCls}">${escHtml(item.status)}</span>
+          <strong style="color:#fff">${escHtml(item.subject)}</strong>
+        </div>
+        <span style="font-size:12px;color:var(--mute)">${escHtml(dateStr)}</span>
+      </div>
+      <div style="font-size:14px;color:var(--ink);white-space:pre-wrap">${escHtml(item.message)}</div>
+      ${replyHtml}
+    </div>`;
+  }).join('');
+}
+
+function openDeleteModal() {
+  hideAlert('deleteAlert');
+  document.getElementById('deleteConfirmEmail').value = '';
+  document.getElementById('deleteAccountModal').classList.add('open');
+}
+
+function closeDeleteModal() {
+  document.getElementById('deleteAccountModal').classList.remove('open');
+}
+
+async function confirmDeleteAccount() {
+  if (!currentUser || !sessionToken) return;
+  const confirm_email = document.getElementById('deleteConfirmEmail').value.trim();
+  if (!confirm_email) {
+    showAlert('deleteAlert', 'Введіть ваш email для підтвердження');
+    return;
+  }
+  hideAlert('deleteAlert');
+  const btn = document.getElementById('btnConfirmDelete');
+  btn.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/account/delete`, {
+      method: 'POST',
+      headers: authHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify({ confirm_email })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      closeDeleteModal();
+      handleLogout(false);
+      showAlert('authAlert', data.message || 'Акаунт та всі персональні дані видалено.', false);
+    } else {
+      showAlert('deleteAlert', data.error || 'Не вдалося видалити акаунт');
+    }
+  } catch (e) {
+    showAlert('deleteAlert', 'Помилка: ' + e.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 

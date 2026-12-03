@@ -1403,9 +1403,13 @@ input:focus, select:focus, textarea:focus {
         <option value="закрито">Закрито</option>
       </select>
     </div>
+    <div class="form-group">
+      <label>Відповідь модератора / розробника (гравець побачить у кабінеті)</label>
+      <textarea id="tModalReplyInput" rows="3" placeholder="Напишіть відповідь гравцю..."></textarea>
+    </div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
       <button class="btn" onclick="closeTicketModal()">Закрити</button>
-      <button class="btn btn-primary" id="btnUpdateTicketStatus">Оновити статус</button>
+      <button class="btn btn-primary" id="btnUpdateTicketStatus">Зберегти та відповісти</button>
     </div>
   </div>
 </div>
@@ -2059,7 +2063,7 @@ function renderTickets(tickets) {
       '<td><span class="tag tag-gray">#' + t.id + '</span></td>' +
       '<td><strong>' + escapeHtml(t.player) + '</strong></td>' +
       '<td><span class="tag ' + typeTagClass + '">' + escapeHtml(t.ticket_type || 'Запит') + '</span></td>' +
-      '<td>' + escapeHtml(t.subject) + '</td>' +
+      '<td>' + escapeHtml(t.subject) + (t.admin_reply ? ' <span class="tag tag-green" style="font-size:10px;margin-left:4px;">💬 Є відповідь</span>' : '') + '</td>' +
       '<td><span class="tag ' + tagClass + '">' + escapeHtml(t.status) + '</span></td>' +
       '<td>' + formatTime(t.created_at) + '</td>' +
       '<td><button class="btn btn-sm" onclick="openTicketModal(' + t.id + ')">Деталі</button></td>' +
@@ -2393,8 +2397,10 @@ window.openTicketModal = function(id) {
     '<div><span style="color:var(--text-muted);">Час:</span> ' + formatTime(t.created_at) + '</div>' +
     '<div style="background:var(--bg-input);border:1px solid var(--border);border-radius:6px;padding:12px;margin-top:6px;color:#fff;">' +
       escapeHtml(t.message) +
-    '</div>';
+    '</div>' +
+    (t.admin_reply ? '<div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:10px;font-size:12.5px;color:#86efac;"><strong>💬 Попередня відповідь (' + escapeHtml(t.replied_by || 'Модератор') + '):</strong><br>' + escapeHtml(t.admin_reply) + '</div>' : '');
   document.getElementById('tModalStatusSelect').value = t.status;
+  document.getElementById('tModalReplyInput').value = t.admin_reply || '';
   document.getElementById('ticketModal').classList.add('open');
 };
 
@@ -2405,9 +2411,10 @@ window.closeTicketModal = function() {
 document.getElementById('btnUpdateTicketStatus').onclick = async function() {
   if (!state.activeTicketId) return;
   var status = document.getElementById('tModalStatusSelect').value;
+  var reply = document.getElementById('tModalReplyInput').value.trim();
   try {
-    await api('POST', '/api/admin/ticket/update', { id: state.activeTicketId, status: status, key: state.adminKey });
-    showToast('Статус тікета оновлено', 'success');
+    await api('POST', '/api/admin/ticket/update', { id: state.activeTicketId, status: status, reply: reply, key: state.adminKey });
+    showToast('Тікет оновлено' + (reply ? ' та надіслано відповідь!' : ''), 'success');
     closeTicketModal();
     refreshAll();
   } catch (err) {

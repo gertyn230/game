@@ -287,6 +287,12 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     let _ = sqlx::query("ALTER TABLE game_updates ADD COLUMN title_ru TEXT DEFAULT ''").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE game_updates ADD COLUMN description_ru TEXT DEFAULT ''").execute(&pool).await;
 
+    // Add ticket email & moderator reply columns (ignore errors if they already exist)
+    let _ = sqlx::query("ALTER TABLE tickets ADD COLUMN email TEXT DEFAULT ''").execute(&pool).await;
+    let _ = sqlx::query("ALTER TABLE tickets ADD COLUMN admin_reply TEXT DEFAULT ''").execute(&pool).await;
+    let _ = sqlx::query("ALTER TABLE tickets ADD COLUMN replied_by TEXT DEFAULT ''").execute(&pool).await;
+    let _ = sqlx::query("ALTER TABLE tickets ADD COLUMN replied_at INTEGER").execute(&pool).await;
+
     let upd_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_updates")
         .fetch_one(&pool)
         .await
@@ -365,19 +371,44 @@ pub async fn get_config(pool: &SqlitePool, key: &str) -> Result<Option<String>, 
 pub struct Ticket {
     pub id: i64,
     pub player: String,
+    #[serde(default)]
+    pub email: String,
     pub ticket_type: String,
     pub subject: String,
     pub message: String,
     pub status: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub admin_reply: String,
+    #[serde(default)]
+    pub replied_by: String,
+    #[serde(default)]
+    pub replied_at: Option<i64>,
 }
 
-pub async fn create_ticket(pool: &SqlitePool, player: &str, ticket_type: &str, subject: &str, message: &str) -> Result<i64, sqlx::Error> {
+fn ticket_from_row(row: &sqlx::sqlite::SqliteRow) -> Ticket {
+    Ticket {
+        id: row.get("id"),
+        player: row.get("player"),
+        email: row.try_get::<Option<String>, _>("email").ok().flatten().unwrap_or_default(),
+        ticket_type: row.get("type"),
+        subject: row.get("subject"),
+        message: row.get("message"),
+        status: row.get("status"),
+        created_at: row.get("created_at"),
+        admin_reply: row.try_get::<Option<String>, _>("admin_reply").ok().flatten().unwrap_or_default(),
+        replied_by: row.try_get::<Option<String>, _>("replied_by").ok().flatten().unwrap_or_default(),
+        replied_at: row.try_get::<Option<i64>, _>("replied_at").ok().flatten(),
+    }
+}
+
+pub async fn create_ticket(pool: &SqlitePool, player: &str, email: &str, ticket_type: &str, subject: &str, message: &str) -> Result<i64, sqlx::Error> {
     let timestamp = chrono::Utc::now().timestamp();
     let result = sqlx::query(
-        "INSERT INTO tickets (player, type, subject, message, status, created_at) VALUES (?, ?, ?, ?, 'нова', ?)"
+        "INSERT INTO tickets (player, email, type, subject, message, status, created_at) VALUES (?, ?, ?, ?, ?, 'нова', ?)"
     )
     .bind(player)
+    .bind(email.trim().to_lowercase())
     .bind(ticket_type)
     .bind(subject)
     .bind(message)
@@ -399,23 +430,52 @@ pub async fn get_tickets(pool: &SqlitePool, status_filter: Option<&str>) -> Resu
             .await?
     };
 
-    Ok(rows.iter().map(|row| Ticket {
-        id: row.get("id"),
-        player: row.get("player"),
-        ticket_type: row.get("type"),
-        subject: row.get("subject"),
-        message: row.get("message"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
-    }).collect())
+    Ok(rows.iter().map(ticket_from_row).collect())
 }
 
-pub async fn update_ticket_status(pool: &SqlitePool, id: i64, status: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE tickets SET status = ? WHERE id = ?")
-        .bind(status)
-        .bind(id)
-        .execute(pool)
-        .await?;
+pub async fn get_user_tickets(pool: &SqlitePool, email: &str, username: &str) -> Result<Vec<Ticket>, sqlx::Error> {
+    let email_lc = email.trim().to_lowercase();
+    let rows = sqlx::query(
+        r#"
+        SELECT * FROM tickets
+        WHERE LOWER(COALESCE(email, '')) = ?
+           OR (COALESCE(email, '') = '' AND player = ?)
+        ORDER BY id DESC
+        LIMIT 50
+        "#
+    )
+    .bind(&email_lc)
+    .bind(username.trim())
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows.iter().map(ticket_from_row).collect())
+}
+
+pub async fn update_ticket_status(
+    pool: &SqlitePool,
+    id: i64,
+    status: &str,
+    reply_text: Option<&str>,
+    replied_by: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    if let Some(reply) = reply_text.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query("UPDATE tickets SET status = ?, admin_reply = ?, replied_by = ?, replied_at = ? WHERE id = ?")
+            .bind(status)
+            .bind(reply)
+            .bind(replied_by.unwrap_or("Модератор"))
+            .bind(now)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    } else {
+        sqlx::query("UPDATE tickets SET status = ? WHERE id = ?")
+            .bind(status)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    }
     Ok(())
 }
 
@@ -1519,22 +1579,14 @@ pub async fn get_moderation_stats(pool: &SqlitePool) -> Result<ModerationStats, 
         .collect();
 
     let report_rows = sqlx::query(
-        "SELECT id, player, type, subject, message, status, created_at FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') ORDER BY id DESC LIMIT 20"
+        "SELECT * FROM tickets WHERE LOWER(type) IN ('скарга', 'report', 'жалоба') ORDER BY id DESC LIMIT 20"
     )
     .fetch_all(pool)
     .await?;
 
     let recent_reports = report_rows
         .iter()
-        .map(|r| Ticket {
-            id: r.get("id"),
-            player: r.get("player"),
-            ticket_type: r.get("type"),
-            subject: r.get("subject"),
-            message: r.get("message"),
-            status: r.get("status"),
-            created_at: r.get("created_at"),
-        })
+        .map(ticket_from_row)
         .collect();
 
     // Підрахунок активності модераторів
@@ -1617,4 +1669,42 @@ pub async fn get_moderation_stats(pool: &SqlitePool) -> Result<ModerationStats, 
         top_moderators,
         daily_activity,
     })
+}
+
+/// Повне видалення акаунту та персональних даних користувача (GDPR / Google Play / App Store)
+pub async fn delete_account_gdpr(pool: &SqlitePool, email: &str) -> Result<u64, String> {
+    let email = email.trim().to_lowercase();
+    if is_owner_email(&email) {
+        return Err("Основний акаунт власника захищено від випадкового видалення".to_string());
+    }
+
+    let row = sqlx::query("SELECT id, username FROM accounts WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("Помилка БД: {}", e))?;
+
+    let Some(r) = row else {
+        return Err("Акаунт не знайдено".to_string());
+    };
+
+    let acc_id: i64 = r.get("id");
+    let username: String = r.get("username");
+
+    let _ = sqlx::query("DELETE FROM sessions WHERE email = ?").bind(&email).execute(pool).await;
+    let _ = sqlx::query("DELETE FROM login_codes WHERE email = ?").bind(&email).execute(pool).await;
+    let _ = sqlx::query("DELETE FROM promocode_redemptions WHERE player = ?").bind(&username).execute(pool).await;
+    let _ = sqlx::query("DELETE FROM tickets WHERE LOWER(COALESCE(email, '')) = ?").bind(&email).execute(pool).await;
+
+    let res = sqlx::query("DELETE FROM accounts WHERE id = ?")
+        .bind(acc_id)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Помилка видалення акаунту: {}", e))?;
+
+    if res.rows_affected() == 0 {
+        return Err("Не вдалося видалити акаунт".to_string());
+    }
+
+    Ok(acc_id as u64)
 }
