@@ -743,6 +743,23 @@ footer {
           <button class="btn-primary" id="btnSubmitTicket" style="width:auto;padding:10px 24px" onclick="submitTicket()">Надіслати звернення</button>
         </div>
 
+        <!-- Прив'язка Discord -->
+        <div class="sec-card" style="grid-column:span 2">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div>
+              <h3 style="margin-bottom:4px">💬 Прив'язка Discord</h3>
+              <p id="discordStatusText" style="color:var(--mute);font-size:13.5px;margin:0">
+                Прив'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span id="discordLinkCodeBox" style="display:none;font-family:monospace;font-size:15px;font-weight:700;padding:7px 12px;border-radius:8px;background:rgba(88,101,242,.2);border:1px solid rgba(88,101,242,.5);color:#c7d2fe"></span>
+              <button class="btn-copy" id="btnGenDiscordCode" onclick="generateDiscordCode()" style="padding:8px 14px;font-size:13px">🔗 Отримати код</button>
+              <button class="btn-copy" id="btnUnlinkDiscord" onclick="unlinkDiscord()" style="display:none;padding:8px 14px;font-size:13px;background:#7f1d1d">Відв'язати</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Історія моїх звернень та відповіді модераторів -->
         <div class="sec-card" style="grid-column:span 2">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
@@ -1324,6 +1341,7 @@ async function showDashboard() {
   if (currentUser) {
     fetchLoginCode();
     fetchMyTickets();
+    fetchDiscordStatus();
   }
 }
 
@@ -1495,6 +1513,7 @@ async function submitTicket() {
       document.getElementById('ticketSubject').value = '';
       document.getElementById('ticketMsg').value = '';
       fetchMyTickets();
+    fetchDiscordStatus();
     } else {
       showAlert('ticketAlert', 'Не вдалося надіслати тікет');
     }
@@ -1561,6 +1580,52 @@ function openDeleteModal() {
 
 function closeDeleteModal() {
   document.getElementById('deleteAccountModal').classList.remove('open');
+}
+
+async function fetchDiscordStatus() {
+  if (!sessionToken) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/account/discord-status`, { headers: authHeaders() });
+    const d = await res.json();
+    const st = document.getElementById('discordStatusText');
+    const btnUnlink = document.getElementById('btnUnlinkDiscord');
+    const codeBox = document.getElementById('discordLinkCodeBox');
+    if (d && d.success && d.linked) {
+      if (st) st.textContent = '✅ Прив\'язано до Discord: ' + (d.discord_username || d.discord_id);
+      if (btnUnlink) btnUnlink.style.display = 'inline-block';
+      if (codeBox) codeBox.style.display = 'none';
+    } else {
+      if (st) st.textContent = 'Прив\'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.';
+      if (btnUnlink) btnUnlink.style.display = 'none';
+    }
+  } catch (_) {}
+}
+
+async function generateDiscordCode() {
+  if (!sessionToken) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/account/discord-code`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+    });
+    const d = await res.json();
+    const codeBox = document.getElementById('discordLinkCodeBox');
+    if (d && d.success && d.code && codeBox) {
+      codeBox.style.display = 'inline-block';
+      codeBox.textContent = '/link ' + d.code;
+    }
+  } catch (_) {}
+}
+
+async function unlinkDiscord() {
+  if (!sessionToken) return;
+  try {
+    await fetch(`${API_BASE}/api/account/discord-unlink`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+    });
+    fetchDiscordStatus();
+  } catch (_) {}
 }
 
 async function confirmDeleteAccount() {

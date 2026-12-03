@@ -275,6 +275,18 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN pending_gold INTEGER NOT NULL DEFAULT 0")
         .execute(&pool)
         .await;
+    for col_sql in [
+        "ALTER TABLE accounts ADD COLUMN discord_id TEXT DEFAULT ''",
+        "ALTER TABLE accounts ADD COLUMN discord_username TEXT DEFAULT ''",
+        "ALTER TABLE accounts ADD COLUMN discord_link_code TEXT DEFAULT ''",
+        "ALTER TABLE accounts ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE accounts ADD COLUMN last_daily_date TEXT DEFAULT ''",
+        "ALTER TABLE accounts ADD COLUMN quest_date TEXT DEFAULT ''",
+        "ALTER TABLE accounts ADD COLUMN quest_progress TEXT DEFAULT '[0,0,0]'",
+        "ALTER TABLE accounts ADD COLUMN quest_claimed TEXT DEFAULT '[false,false,false]'",
+    ] {
+        let _ = sqlx::query(col_sql).execute(&pool).await;
+    }
 
     sqlx::query(
         r#"
@@ -1924,4 +1936,279 @@ pub async fn get_public_leaderboard(pool: &SqlitePool) -> Result<PublicLeaderboa
         by_fish: query_top_players(pool, "big_fish").await?,
         by_houses: query_top_players(pool, "houses").await?,
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicPlayerProfile {
+    pub username: String,
+    pub role: String,
+    pub score: i64,
+    pub gold: i64,
+    pub fish: i64,
+    pub big_fish: f64,
+    pub houses: i64,
+    pub daily_streak: i64,
+    pub created_at: i64,
+    pub discord_linked: bool,
+    pub discord_username: String,
+}
+
+pub async fn get_public_player_profile(pool: &SqlitePool, username: &str) -> Result<Option<PublicPlayerProfile>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT email, username, COALESCE(role, 'player') as role, score, gold, fish, big_fish, houses, daily_streak, created_at, COALESCE(discord_id, '') as discord_id, COALESCE(discord_username, '') as discord_username FROM accounts WHERE LOWER(username) = LOWER(?) LIMIT 1"
+    )
+    .bind(username.trim())
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|r| {
+        let email: String = r.get("email");
+        let raw_role: String = r.get("role");
+        let role = if is_owner_email(&email) {
+            "owner".to_string()
+        } else {
+            normalize_role(&raw_role).to_string()
+        };
+        let discord_id: String = r.get("discord_id");
+        PublicPlayerProfile {
+            username: r.get("username"),
+            role,
+            score: r.get("score"),
+            gold: r.get("gold"),
+            fish: r.get("fish"),
+            big_fish: r.get("big_fish"),
+            houses: r.get("houses"),
+            daily_streak: r.get("daily_streak"),
+            created_at: r.get("created_at"),
+            discord_linked: !discord_id.trim().is_empty(),
+            discord_username: r.get("discord_username"),
+        }
+    }))
+}
+
+pub async fn generate_discord_link_code(pool: &SqlitePool, email: &str) -> Result<String, sqlx::Error> {
+    let code: String = (0..6)
+        .map(|_| {
+            let chars = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            let idx = rand::thread_rng().gen_range(0..chars.len());
+            chars[idx] as char
+        })
+        .collect();
+    sqlx::query("UPDATE accounts SET discord_link_code = ? WHERE email = ?")
+        .bind(&code)
+        .bind(email)
+        .execute(pool)
+        .await?;
+    Ok(code)
+}
+
+pub async fn link_discord_by_code(
+    pool: &SqlitePool,
+    code: &str,
+    discord_id: &str,
+    discord_username: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let clean_code = code.trim().to_uppercase();
+    if clean_code.is_empty() {
+        return Ok(None);
+    }
+    let row = sqlx::query("SELECT email, username FROM accounts WHERE discord_link_code = ? AND discord_link_code != '' LIMIT 1")
+        .bind(&clean_code)
+        .fetch_optional(pool)
+        .await?;
+    let Some(r) = row else {
+        return Ok(None);
+    };
+    let email: String = r.get("email");
+    let username: String = r.get("username");
+    sqlx::query("UPDATE accounts SET discord_id = ?, discord_username = ?, discord_link_code = '' WHERE email = ?")
+        .bind(discord_id.trim())
+        .bind(discord_username.trim())
+        .bind(&email)
+        .execute(pool)
+        .await?;
+    Ok(Some(username))
+}
+
+pub async fn unlink_discord(pool: &SqlitePool, email: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE accounts SET discord_id = '', discord_username = '', discord_link_code = '' WHERE email = ?")
+        .bind(email)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn get_discord_info_by_email(pool: &SqlitePool, email: &str) -> Option<(String, String)> {
+    let row = sqlx::query("SELECT COALESCE(discord_id, '') as discord_id, COALESCE(discord_username, '') as discord_username FROM accounts WHERE LOWER(email) = LOWER(?)")
+        .bind(email.trim())
+        .fetch_optional(pool)
+        .await
+        .ok()??;
+    let id: String = row.get("discord_id");
+    let name: String = row.get("discord_username");
+    if id.trim().is_empty() {
+        None
+    } else {
+        Some((id, name))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkedDiscordRoleRow {
+    pub discord_id: String,
+    pub username: String,
+    pub role: String,
+    pub score: i64,
+    pub big_fish: f64,
+    pub houses: i64,
+}
+
+pub async fn get_linked_discord_roles(pool: &SqlitePool) -> Result<Vec<LinkedDiscordRoleRow>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT email, username, COALESCE(role, 'player') as role, score, big_fish, houses, discord_id FROM accounts WHERE discord_id IS NOT NULL AND discord_id != ''"
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let email: String = r.get("email");
+            let raw_role: String = r.get("role");
+            let role = if is_owner_email(&email) {
+                "owner".to_string()
+            } else {
+                normalize_role(&raw_role).to_string()
+            };
+            LinkedDiscordRoleRow {
+                discord_id: r.get("discord_id"),
+                username: r.get("username"),
+                role,
+                score: r.get("score"),
+                big_fish: r.get("big_fish"),
+                houses: r.get("houses"),
+            }
+        })
+        .collect())
+}
+
+const QUEST_TARGETS: [u32; 3] = [10, 3, 2];
+const QUEST_REWARDS: [u32; 3] = [25, 35, 40];
+
+fn today_utc_str() -> String {
+    chrono::Utc::now().format("%Y-%m-%d").to_string()
+}
+
+fn yesterday_utc_str() -> String {
+    (chrono::Utc::now() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
+}
+
+pub async fn get_daily_state(pool: &SqlitePool, email: &str) -> Result<shared::DailyState, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT daily_streak, COALESCE(last_daily_date, '') as last_daily_date, COALESCE(quest_date, '') as quest_date, COALESCE(quest_progress, '[0,0,0]') as quest_progress, COALESCE(quest_claimed, '[false,false,false]') as quest_claimed FROM accounts WHERE email = ?"
+    )
+    .bind(email)
+    .fetch_optional(pool)
+    .await?;
+
+    let Some(r) = row else {
+        return Ok(shared::DailyState {
+            quest_targets: QUEST_TARGETS,
+            ..Default::default()
+        });
+    };
+
+    let today = today_utc_str();
+    let streak: i64 = r.get("daily_streak");
+    let last_daily: String = r.get("last_daily_date");
+    let quest_date: String = r.get("quest_date");
+
+    let (quest_progress, quest_claimed) = if quest_date == today {
+        let p_str: String = r.get("quest_progress");
+        let c_str: String = r.get("quest_claimed");
+        let p: [u32; 3] = serde_json::from_str(&p_str).unwrap_or([0, 0, 0]);
+        let c: [bool; 3] = serde_json::from_str(&c_str).unwrap_or([false, false, false]);
+        (p, c)
+    } else {
+        let _ = sqlx::query("UPDATE accounts SET quest_date = ?, quest_progress = '[0,0,0]', quest_claimed = '[false,false,false]' WHERE email = ?")
+            .bind(&today)
+            .bind(email)
+            .execute(pool)
+            .await;
+        ([0, 0, 0], [false, false, false])
+    };
+
+    Ok(shared::DailyState {
+        streak: streak.max(0) as u32,
+        claimed_today: last_daily == today,
+        quest_progress,
+        quest_targets: QUEST_TARGETS,
+        quest_claimed,
+    })
+}
+
+pub async fn claim_daily_reward(pool: &SqlitePool, email: &str) -> Result<Option<(shared::DailyState, u32)>, sqlx::Error> {
+    let state = get_daily_state(pool, email).await?;
+    if state.claimed_today {
+        return Ok(None);
+    }
+    let row = sqlx::query("SELECT COALESCE(last_daily_date, '') as last_daily_date, daily_streak FROM accounts WHERE email = ?")
+        .bind(email)
+        .fetch_optional(pool)
+        .await?;
+    let Some(r) = row else { return Ok(None); };
+    let last_daily: String = r.get("last_daily_date");
+    let prev_streak: i64 = r.get("daily_streak");
+    let new_streak = if last_daily == yesterday_utc_str() {
+        (prev_streak.max(0) as u32 % 7) + 1
+    } else {
+        1
+    };
+    let reward = 15 + new_streak * 5;
+    let today = today_utc_str();
+    sqlx::query("UPDATE accounts SET daily_streak = ?, last_daily_date = ?, gold = gold + ? WHERE email = ?")
+        .bind(new_streak as i64)
+        .bind(&today)
+        .bind(reward as i64)
+        .bind(email)
+        .execute(pool)
+        .await?;
+    let updated = get_daily_state(pool, email).await?;
+    Ok(Some((updated, reward)))
+}
+
+pub async fn add_quest_progress(pool: &SqlitePool, email: &str, kind: u8, amount: u32) -> Result<shared::DailyState, sqlx::Error> {
+    let mut state = get_daily_state(pool, email).await?;
+    let idx = kind as usize;
+    if idx < 3 && amount > 0 {
+        state.quest_progress[idx] = (state.quest_progress[idx] + amount).min(QUEST_TARGETS[idx]);
+        let p_json = serde_json::to_string(&state.quest_progress).unwrap_or_else(|_| "[0,0,0]".to_string());
+        sqlx::query("UPDATE accounts SET quest_date = ?, quest_progress = ? WHERE email = ?")
+            .bind(today_utc_str())
+            .bind(p_json)
+            .bind(email)
+            .execute(pool)
+            .await?;
+    }
+    Ok(state)
+}
+
+pub async fn claim_quest_reward(pool: &SqlitePool, email: &str, idx: u8) -> Result<Option<(shared::DailyState, u32)>, sqlx::Error> {
+    let i = idx as usize;
+    if i >= 3 {
+        return Ok(None);
+    }
+    let mut state = get_daily_state(pool, email).await?;
+    if state.quest_claimed[i] || state.quest_progress[i] < QUEST_TARGETS[i] {
+        return Ok(None);
+    }
+    state.quest_claimed[i] = true;
+    let reward = QUEST_REWARDS[i];
+    let c_json = serde_json::to_string(&state.quest_claimed).unwrap_or_else(|_| "[false,false,false]".to_string());
+    sqlx::query("UPDATE accounts SET quest_claimed = ?, gold = gold + ? WHERE email = ?")
+        .bind(c_json)
+        .bind(reward as i64)
+        .bind(email)
+        .execute(pool)
+        .await?;
+    Ok(Some((state, reward)))
 }

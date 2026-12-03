@@ -68,6 +68,16 @@ struct Conn {
     account_email: Option<String>,
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(tag = "type")]
+enum DiscordEvent {
+    Chat { sender: String, role: String, text: String },
+    Report { reporter: String, target: String, reason: String },
+    Ticket { player: String, ticket_type: String, subject: String },
+    RecordFish { player: String, weight: f32 },
+    SaleDm { discord_id: String, item: u8, qty: u32, gold: u32 },
+}
+
 #[derive(Default)]
 struct World {
     players: HashMap<u32, Conn>,
@@ -85,6 +95,15 @@ struct World {
     promo_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt)
     auth_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt) for register/login
     chat_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt) for chat
+    discord_outbox: std::collections::VecDeque<DiscordEvent>,
+    record_big_fish: f32,
+}
+
+fn push_discord_event(w: &mut World, ev: DiscordEvent) {
+    if w.discord_outbox.len() >= 100 {
+        w.discord_outbox.pop_front();
+    }
+    w.discord_outbox.push_back(ev);
 }
 
 #[derive(Clone)]
@@ -454,12 +473,21 @@ async fn main() {
         .route("/api/account/profile", get(api_account_profile))
         .route("/api/account/tickets", get(api_account_tickets))
         .route("/api/account/delete", post(api_account_delete))
+        .route("/api/account/discord-code", post(api_account_discord_code))
+        .route("/api/account/discord-unlink", post(api_account_discord_unlink))
+        .route("/api/account/discord-status", get(api_account_discord_status))
         .route("/api/promo/redeem", post(api_redeem_promo))
         .route("/api/ticket/create", post(api_create_ticket))
         .route("/api/admin/config", get(api_get_config))
         .route("/api/admin/config/set", post(api_set_config))
         .route("/api/version", get(api_version))
         .route("/api/leaderboard", get(api_leaderboard))
+        .route("/api/player/:username", get(api_public_player))
+        .route("/api/market", get(api_public_market))
+        .route("/api/bot/events", get(api_bot_events))
+        .route("/api/bot/chat", post(api_bot_chat))
+        .route("/api/bot/link", post(api_bot_link))
+        .route("/api/bot/player-roles", get(api_bot_player_roles))
         .route("/ws", get(ws_handler))
         .with_state(app);
 
@@ -1164,6 +1192,9 @@ fn apply_authenticated_account(
                     let _ = tx.send(enc(&ServerMsg::Sold { id: 0, gold }));
                 }
             }
+            if let Ok(state) = db::get_daily_state(&pool, &email).await {
+                let _ = tx.send(enc(&ServerMsg::DailyState { state }));
+            }
         });
     }
 }
@@ -1263,10 +1294,20 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             }
         }
         ClientMsg::Stats { score, big, fish } => {
+            let mut new_record = None;
+            let prev_record = w.record_big_fish;
             if let Some(c) = w.players.get_mut(&id) {
                 c.score = score.min(100_000);
-                c.big = if big.is_finite() { big.clamp(0.0, 50.0) } else { 0.0 };
+                let clean_big = if big.is_finite() { big.clamp(0.0, 50.0) } else { 0.0 };
+                c.big = clean_big;
                 c.fish = fish.min(5_000);
+                if clean_big >= 12.0 && clean_big > prev_record {
+                    new_record = Some((c.state.name.clone(), clean_big));
+                }
+            }
+            if let Some((pname, weight)) = new_record {
+                w.record_big_fish = weight;
+                push_discord_event(&mut w, DiscordEvent::RecordFish { player: pname, weight });
             }
         }
         ClientMsg::Post { item, qty, price } => {
@@ -1355,18 +1396,33 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             });
             if let Some(s) = online_seller {
                 reply(s, &ServerMsg::Sold { id: offer.id, gold: offer.price });
-                if seller_email.is_some() {
+                if let Some(se) = seller_email {
                     let pool = app.db.clone();
+                    let world_arc = app.world.clone();
+                    let item = offer.item;
+                    let qty = offer.qty;
+                    let gold = offer.price;
                     tokio::spawn(async move {
                         let _ = db::delete_market_offer(&pool, oid).await;
+                        if let Some((did, _)) = db::get_discord_info_by_email(&pool, &se).await {
+                            let mut w = world_arc.lock().await;
+                            push_discord_event(&mut w, DiscordEvent::SaleDm { discord_id: did, item, qty, gold });
+                        }
                     });
                 }
             } else if let Some(se) = seller_email {
                 let pool = app.db.clone();
+                let world_arc = app.world.clone();
+                let item = offer.item;
+                let qty = offer.qty;
                 let gold = offer.price;
                 tokio::spawn(async move {
                     let _ = db::delete_market_offer(&pool, oid).await;
                     let _ = db::credit_offline_sale_gold(&pool, &se, gold).await;
+                    if let Some((did, _)) = db::get_discord_info_by_email(&pool, &se).await {
+                        let mut w = world_arc.lock().await;
+                        push_discord_event(&mut w, DiscordEvent::SaleDm { discord_id: did, item, qty, gold });
+                    }
                 });
             }
             let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
@@ -1550,7 +1606,12 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let _ = db::create_ticket(&app.db, &reporter_name, &reporter_email, "скарга", &subject, &body).await;
             let _ = db::add_log(&app.db, &reporter_name, &format!("Репорт з гри на {}: {}", clean_target, clean_reason)).await;
 
-            let w = app.world.lock().await;
+            let mut w = app.world.lock().await;
+            push_discord_event(&mut w, DiscordEvent::Report {
+                reporter: reporter_name,
+                target: clean_target.clone(),
+                reason: clean_reason,
+            });
             if let Some(c) = w.players.get(&id) {
                 reply(c, &ServerMsg::Err { text: format!("✅ Скаргу на {} надіслано модераторам!", clean_target) });
             }
@@ -1596,11 +1657,129 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 return;
             }
 
+            if clean == "/online" {
+                let names: Vec<String> = w.players.values().map(|p| p.state.name.clone()).filter(|n| !n.is_empty()).collect();
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: format!("Онлайн ({}): {}", names.len(), names.join(", ")) });
+                }
+                return;
+            }
+
+            if let Some(rest) = clean.strip_prefix("/w ").or_else(|| clean.strip_prefix("/whisper ")) {
+                let mut parts = rest.trim().splitn(2, ' ');
+                let target_arg = parts.next().unwrap_or("").trim();
+                let msg_body = parts.next().unwrap_or("").trim();
+                if target_arg.is_empty() || msg_body.is_empty() {
+                    if let Some(c) = w.players.get(&id) {
+                        reply(c, &ServerMsg::Err { text: "Використання: /w <нік> <повідомлення>".to_string() });
+                    }
+                    return;
+                }
+                if let Some((_, target_conn)) = w.players.iter().find(|(_, p)| p.state.name.eq_ignore_ascii_case(target_arg)) {
+                    let to_name = target_conn.state.name.clone();
+                    let w_msg = ServerMsg::Whisper {
+                        from: sender_name.clone(),
+                        to: to_name,
+                        text: msg_body.to_string(),
+                    };
+                    reply(target_conn, &w_msg);
+                    if let Some(c) = w.players.get(&id) {
+                        reply(c, &w_msg);
+                    }
+                } else if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: format!("Гравець '{}' не в мережі", target_arg) });
+                }
+                return;
+            }
+
             let _ = app.tx.send(enc(&ServerMsg::Chat {
+                sender: sender_name.clone(),
+                role: sender_role.clone(),
+                text: clean.clone(),
+            }));
+            push_discord_event(&mut w, DiscordEvent::Chat {
                 sender: sender_name,
                 role: sender_role,
                 text: clean,
-            }));
+            });
+        }
+        ClientMsg::Whisper { target, text } => {
+            let Some(c) = w.players.get(&id) else { return };
+            let sender_name = c.state.name.clone();
+            let sender_email = c.account_email.clone();
+            if sender_name.is_empty() {
+                return;
+            }
+            if let Some(m) = find_active_mute(&w, &sender_name, sender_email.as_deref()) {
+                reply(c, &ServerMsg::Err { text: format!("🔇 Ви в муті: {}. Видав: {}", m.reason, m.muted_by) });
+                return;
+            }
+            let clean: String = text.trim().chars().map(|ch| if ch.is_control() { ' ' } else { ch }).take(160).collect();
+            let clean = clean.trim().to_string();
+            if clean.is_empty() {
+                return;
+            }
+            if let Some((_, target_conn)) = w.players.iter().find(|(_, p)| p.state.name.eq_ignore_ascii_case(target.trim())) {
+                let w_msg = ServerMsg::Whisper {
+                    from: sender_name,
+                    to: target_conn.state.name.clone(),
+                    text: clean,
+                };
+                reply(target_conn, &w_msg);
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &w_msg);
+                }
+            } else if let Some(c) = w.players.get(&id) {
+                reply(c, &ServerMsg::Err { text: format!("Гравець '{}' не в мережі", target.trim()) });
+            }
+        }
+        ClientMsg::ClaimDaily => {
+            let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Увійдіть в акаунт для щоденних бонусів!".to_string() });
+                }
+                return;
+            };
+            drop(w);
+            if let Ok(Some((state, gold))) = db::claim_daily_reward(&app.db, &email).await {
+                let w = app.world.lock().await;
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::DailyState { state: state.clone() });
+                    reply(c, &ServerMsg::RewardGold {
+                        gold,
+                        reason: format!("🎁 Щоденний бонус (День {}): +{} золота!", state.streak, gold),
+                    });
+                }
+            }
+        }
+        ClientMsg::QuestProgress { kind, amount } => {
+            let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+                return;
+            };
+            let amount = amount.min(10);
+            drop(w);
+            if let Ok(state) = db::add_quest_progress(&app.db, &email, kind, amount).await {
+                let w = app.world.lock().await;
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::DailyState { state });
+                }
+            }
+        }
+        ClientMsg::ClaimQuest { idx } => {
+            let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+                return;
+            };
+            drop(w);
+            if let Ok(Some((state, gold))) = db::claim_quest_reward(&app.db, &email, idx).await {
+                let w = app.world.lock().await;
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::DailyState { state });
+                    reply(c, &ServerMsg::RewardGold {
+                        gold,
+                        reason: format!("✅ Завдання виконано: +{} золота!", gold),
+                    });
+                }
+            }
         }
     }
 }
@@ -1671,12 +1850,22 @@ async fn api_create_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
     }
 
     match db::create_ticket(&app.db, &player, &email, &ticket_type, &subject, &message).await {
-        Ok(id) => Json(serde_json::json!({
-            "success": true,
-            "id": id,
-            "status": "created",
-            "message": "Тікет успішно надіслано"
-        })).into_response(),
+        Ok(id) => {
+            {
+                let mut w = app.world.lock().await;
+                push_discord_event(&mut w, DiscordEvent::Ticket {
+                    player: player.clone(),
+                    ticket_type: ticket_type.clone(),
+                    subject: if subject.is_empty() { message.chars().take(80).collect() } else { subject.clone() },
+                });
+            }
+            Json(serde_json::json!({
+                "success": true,
+                "id": id,
+                "status": "created",
+                "message": "Тікет успішно надіслано"
+            })).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка: {}", e)).into_response()
     }
 }
@@ -2703,5 +2892,157 @@ async fn api_leaderboard(State(app): State<App>) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "success": false, "error": "Database error" })),
         ).into_response(),
+    }
+}
+
+async fn api_public_player(
+    State(app): State<App>,
+    axum::extract::Path(username): axum::extract::Path<String>,
+) -> Response {
+    match db::get_public_player_profile(&app.db, &username).await {
+        Ok(Some(profile)) => {
+            let online = {
+                let w = app.world.lock().await;
+                w.players.values().any(|c| c.state.name.eq_ignore_ascii_case(&profile.username))
+            };
+            Json(serde_json::json!({
+                "success": true,
+                "online": online,
+                "player": profile,
+            })).into_response()
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "success": false, "error": "Гравця не знайдено" })),
+        ).into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "success": false, "error": "Database error" })),
+        ).into_response(),
+    }
+}
+
+async fn api_public_market(State(app): State<App>) -> Response {
+    let w = app.world.lock().await;
+    let offers: Vec<serde_json::Value> = w.offers.iter().map(|o| {
+        serde_json::json!({
+            "id": o.id,
+            "seller_name": o.seller_name,
+            "item": o.item,
+            "qty": o.qty,
+            "price": o.price,
+        })
+    }).collect();
+    Json(serde_json::json!({
+        "success": true,
+        "count": offers.len(),
+        "offers": offers,
+    })).into_response()
+}
+
+async fn api_account_discord_status(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some(token) = extract_auth_credential(&headers) else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація" }))).into_response();
+    };
+    let Ok(Some(user)) = db::get_session_user(&app.db, &token).await else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Сесія недійсна" }))).into_response();
+    };
+    let linked = db::get_discord_info_by_email(&app.db, &user.email).await;
+    Json(serde_json::json!({
+        "success": true,
+        "linked": linked.is_some(),
+        "discord_id": linked.as_ref().map(|x| x.0.clone()).unwrap_or_default(),
+        "discord_username": linked.as_ref().map(|x| x.1.clone()).unwrap_or_default(),
+    })).into_response()
+}
+
+async fn api_account_discord_code(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some(token) = extract_auth_credential(&headers) else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація" }))).into_response();
+    };
+    let Ok(Some(user)) = db::get_session_user(&app.db, &token).await else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Сесія недійсна" }))).into_response();
+    };
+    match db::generate_discord_link_code(&app.db, &user.email).await {
+        Ok(code) => Json(serde_json::json!({ "success": true, "code": code })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "success": false, "error": "Database error" }))).into_response(),
+    }
+}
+
+async fn api_account_discord_unlink(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some(token) = extract_auth_credential(&headers) else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Потрібна авторизація" }))).into_response();
+    };
+    let Ok(Some(user)) = db::get_session_user(&app.db, &token).await else {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "success": false, "error": "Сесія недійсна" }))).into_response();
+    };
+    let _ = db::unlink_discord(&app.db, &user.email).await;
+    Json(serde_json::json!({ "success": true })).into_response()
+}
+
+fn check_bot_key(app: &App, headers: &HeaderMap) -> bool {
+    let Some(provided) = extract_auth_credential(headers) else { return false };
+    let Some(admin_key) = &app.admin_key else { return false };
+    constant_time_compare(admin_key, &provided)
+}
+
+async fn api_bot_events(State(app): State<App>, headers: HeaderMap) -> Response {
+    if !check_bot_key(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut w = app.world.lock().await;
+    let events: Vec<DiscordEvent> = w.discord_outbox.drain(..).collect();
+    Json(serde_json::json!({ "success": true, "events": events })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct BotChatReq {
+    sender: String,
+    text: String,
+}
+
+async fn api_bot_chat(State(app): State<App>, headers: HeaderMap, Json(req): Json<BotChatReq>) -> Response {
+    if !check_bot_key(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let sender: String = req.sender.trim().chars().take(32).collect();
+    let text: String = req.text.trim().chars().map(|ch| if ch.is_control() { ' ' } else { ch }).take(160).collect();
+    let text = text.trim().to_string();
+    if sender.is_empty() || text.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "success": false }))).into_response();
+    }
+    let _ = app.tx.send(enc(&ServerMsg::Chat {
+        sender,
+        role: "discord".to_string(),
+        text,
+    }));
+    Json(serde_json::json!({ "success": true })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct BotLinkReq {
+    code: String,
+    discord_id: String,
+    discord_username: String,
+}
+
+async fn api_bot_link(State(app): State<App>, headers: HeaderMap, Json(req): Json<BotLinkReq>) -> Response {
+    if !check_bot_key(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match db::link_discord_by_code(&app.db, &req.code, &req.discord_id, &req.discord_username).await {
+        Ok(Some(username)) => Json(serde_json::json!({ "success": true, "username": username })).into_response(),
+        Ok(None) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "success": false, "error": "Невірний або застарілий код прив'язки" }))).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "success": false, "error": "Database error" }))).into_response(),
+    }
+}
+
+async fn api_bot_player_roles(State(app): State<App>, headers: HeaderMap) -> Response {
+    if !check_bot_key(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match db::get_linked_discord_roles(&app.db).await {
+        Ok(players) => Json(serde_json::json!({ "success": true, "players": players })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "success": false }))).into_response(),
     }
 }

@@ -60,6 +60,9 @@ pub enum Cmd {
     // Ігровий чат
     ChatToggle,
     ChatSend,
+    // Щоденний бонус і квести
+    ClaimDaily,
+    ClaimQuest(u8),
 }
 
 pub struct Btn {

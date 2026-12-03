@@ -58,6 +58,8 @@ services:
       - .env
     environment:
       - GAME_API_URL=http://game-server:8080
+    volumes:
+      - bot-data:/app/data
     networks:
       - pixel-village-network
     depends_on:
@@ -71,6 +73,8 @@ services:
 
 volumes:
   game-data:
+    driver: local
+  bot-data:
     driver: local
   caddy-data:
     driver: local

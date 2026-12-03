@@ -278,6 +278,7 @@ async fn main() {
     let mut chat_log: Vec<(String, String, String, f64)> = vec![];
     let mut chat_open = false;
     let mut chat_input = String::new();
+    let mut daily_state = shared::DailyState::default();
     let mut send_t = 0.0f32;
     let mut stats_t = 0.0f32;
     let mut last_sent = (0.0f32, 0.0f32, 0u8, false, false, false, 0u8);
@@ -430,6 +431,18 @@ async fn main() {
                             let excess = chat_log.len() - 30;
                             chat_log.drain(0..excess);
                         }
+                    }
+                    ServerMsg::Whisper { from, to, text } => {
+                        chat_log.push((format!("{} → {}", from, to), "whisper".to_string(), text, now));
+                        if chat_log.len() > 30 {
+                            let excess = chat_log.len() - 30;
+                            chat_log.drain(0..excess);
+                        }
+                    }
+                    ServerMsg::DailyState { state } => daily_state = state,
+                    ServerMsg::RewardGold { gold, reason } => {
+                        g.gold += gold;
+                        g.say(&reason, now);
                     }
                     ServerMsg::AuthSuccess { account } => {
                         let is_first = acc_ui.active.is_none();
@@ -1095,11 +1108,13 @@ async fn main() {
                 Cmd::Craft(i) => {
                     g.craft(i, now, texts);
                     audio.play("craft");
+                    out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                 }
                 Cmd::Quick(j) => {
                     if let Some(&i) = g.quick_list(now).get(j) {
                         g.craft(i, now, texts);
                         audio.play("craft");
+                        out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                     }
                 }
                 Cmd::MktItem(d) => ui.mk_item = ((ui.mk_item as i32 + d).rem_euclid(NI as i32)) as usize,
@@ -1117,6 +1132,7 @@ async fn main() {
                         // TODO #27: Track in-flight posts, refund on ServerMsg::Err
                         g.inv[ui.mk_item] -= ui.mk_qty;
                         out.push(ClientMsg::Post { item: ui.mk_item as u8, qty: ui.mk_qty, price: ui.mk_price });
+                        out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                     }
                 }
                 Cmd::MktBuy(id) => {
@@ -1346,6 +1362,8 @@ async fn main() {
                     chat_input.clear();
                     chat_open = false;
                 }
+                Cmd::ClaimDaily => out.push(ClientMsg::ClaimDaily),
+                Cmd::ClaimQuest(idx) => out.push(ClientMsg::ClaimQuest { idx }),
             }
         }
 
@@ -1384,7 +1402,16 @@ async fn main() {
 
         // ---------- логика ----------
         let hp_before = g.hp;
+        let caught_before = g.caught;
+        let dead_before = out.iter().filter(|m| matches!(m, ClientMsg::Dead { .. })).count();
         g.tick(dt, now, &Input { dir, hold }, &mut out, texts);
+        if g.caught > caught_before {
+            out.push(ClientMsg::QuestProgress { kind: 1, amount: g.caught - caught_before });
+        }
+        let dead_after = out.iter().filter(|m| matches!(m, ClientMsg::Dead { .. })).count();
+        if dead_after > dead_before {
+            out.push(ClientMsg::QuestProgress { kind: 0, amount: (dead_after - dead_before) as u32 });
+        }
         g.particles.update(dt);
         let (px, py) = (g.x, g.y);
 
@@ -1841,19 +1868,20 @@ async fn main() {
             let mut cy_msg = chat_base_y - if chat_open { line_h * 1.6 } else { 0.0 };
             for (sender, role, msg_text, _) in visible_msgs {
                 cy_msg -= line_h;
-                let tag = shared::role_tag(role);
-                let prefix = if tag.is_empty() { String::new() } else { format!("{} ", tag) };
-                let sender_part = format!("{}: ", sender);
+                let tag = if role == "whisper" { "[ЛС] " } else { shared::role_tag(role) };
+                let prefix = if tag.is_empty() { String::new() } else { tag.to_string() };
+                let sender_part = if role == "whisper" { format!("{} ", sender) } else { format!("{}: ", sender) };
                 let total_w = text_w(&font, &prefix, chat_fs) + text_w(&font, &sender_part, chat_fs) + text_w(&font, msg_text, chat_fs) + pad * 1.4;
                 draw_rectangle(chat_x, cy_msg, total_w.min(sw * 0.65), line_h - 2.0, ha(0x0b0f17, 0.72));
                 let mut tx_x = chat_x + pad * 0.6;
                 let tx_y = cy_msg + chat_fs * 1.05;
                 if !prefix.is_empty() {
-                    let rc = hx(shared::role_color_hex(role));
+                    let rc = if role == "whisper" { hx(0xe879f9) } else { hx(shared::role_color_hex(role)) };
                     text(&font, &prefix, tx_x, tx_y, chat_fs, rc);
                     tx_x += text_w(&font, &prefix, chat_fs);
                 }
-                text(&font, &sender_part, tx_x, tx_y, chat_fs, hx(0xfbbf24));
+                let sc = if role == "whisper" { hx(0xf0abfc) } else { hx(0xfbbf24) };
+                text(&font, &sender_part, tx_x, tx_y, chat_fs, sc);
                 tx_x += text_w(&font, &sender_part, chat_fs);
                 text(&font, msg_text, tx_x, tx_y, chat_fs, Color::from_rgba(241, 245, 249, 245));
             }
@@ -1876,7 +1904,7 @@ async fn main() {
                 ui.button(&font, Rect::new(chat_x + box_w + 12.0 + btn_w, box_y, box_h, box_h), "✕", Cmd::ChatToggle, true, 0x8a3b2e, chat_fs * 0.9);
             }
         } else {
-            draw_menu(&mut ui, &font, &g, now, sw, sh, fs, &market, &posted, my_id, &board_score, &board_fish, &settings, texts, &acc_ui, &others);
+            draw_menu(&mut ui, &font, &g, now, sw, sh, fs, &market, &posted, my_id, &board_score, &board_fish, &settings, texts, &acc_ui, &others, &daily_state);
         }
         // джойстик (лише для мобільних)
         if is_mobile && joy_id.is_some() && !ui.menu {
@@ -2458,6 +2486,7 @@ fn draw_menu(
     texts: &Texts,
     acc_ui: &AccountUiState,
     others: &HashMap<u32, Other>,
+    daily_state: &shared::DailyState,
 ) {
     let pad = fs * 0.6;
     let p = Rect::new(sw * 0.03, sh * 0.03, sw * 0.94, sh * 0.94);
@@ -2776,6 +2805,58 @@ fn draw_menu(
             }
             if board_score.is_empty() {
                 text(font, texts.leaderboard_pending, body.x, y + fs * 2.0, fs * 0.9, ha(0xffffff, 0.6));
+            }
+
+            // Щоденний бонус та квести під таблицею лідерів
+            let qy = (y + fs * 3.4).max(body.y + body.h * 0.48);
+            if qy + fs * 6.0 < body.y + body.h {
+                let q_box = Rect::new(body.x, qy, left_w, body.y + body.h - qy);
+                draw_rectangle(q_box.x, q_box.y, q_box.w, q_box.h, ha(0x141715, 0.85));
+                draw_rectangle_lines(q_box.x, q_box.y, q_box.w, q_box.h, 1.5, hx(0x4a4f44));
+                let mut cy_q = q_box.y + fs * 1.3;
+                text(font, "🎁 Бонус дня та Квести", q_box.x + pad, cy_q, fs * 1.0, hx(0x38bdf8));
+                if acc_ui.active.is_none() {
+                    text(font, "Увійдіть в акаунт для бонусів", q_box.x + pad, cy_q + fs * 1.6, fs * 0.85, ha(0xffffff, 0.6));
+                } else {
+                    let can_daily = !daily_state.claimed_today;
+                    let daily_lbl = if can_daily {
+                        format!("Забрати (+{} 🪙)", 15 + ((daily_state.streak % 7) + 1) * 5)
+                    } else {
+                        format!("Отримано (День {})", daily_state.streak.max(1))
+                    };
+                    ui.button(
+                        font,
+                        Rect::new(q_box.x + q_box.w - pad - fs * 9.5, cy_q - fs * 1.1, fs * 9.5, fs * 1.6),
+                        &daily_lbl,
+                        Cmd::ClaimDaily,
+                        can_daily,
+                        if can_daily { 0x2f7d36 } else { 0x334155 },
+                        fs * 0.78,
+                    );
+                    let q_names = ["Добути ресурси", "Зловити рибу", "Крафт / Ринок"];
+                    let q_rewards = [25, 35, 40];
+                    for qi in 0..3 {
+                        cy_q += fs * 1.9;
+                        if cy_q > q_box.y + q_box.h - pad {
+                            break;
+                        }
+                        let prog = daily_state.quest_progress[qi];
+                        let targ = daily_state.quest_targets[qi].max(1);
+                        let claimed = daily_state.quest_claimed[qi];
+                        let ready = !claimed && prog >= targ;
+                        text(font, &format!("{}: {}/{}", q_names[qi], prog, targ), q_box.x + pad, cy_q, fs * 0.84, WHITE);
+                        let btn_txt = if claimed { "✓" } else { &format!("+{} 🪙", q_rewards[qi]) };
+                        ui.button(
+                            font,
+                            Rect::new(q_box.x + q_box.w - pad - fs * 5.5, cy_q - fs * 1.05, fs * 5.5, fs * 1.45),
+                            btn_txt,
+                            Cmd::ClaimQuest(qi as u8),
+                            ready,
+                            if ready { 0x0ea5e9 } else { 0x334155 },
+                            fs * 0.78,
+                        );
+                    }
+                }
             }
 
             // Права колонка: Гравці онлайн & Репорт порушника

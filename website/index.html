@@ -640,6 +640,32 @@ a.btn.g:hover {
 </div>
 </div></section>
 
+<section class="sheet" id="market"><div class="in">
+<h2 id="mktTitle">🏪 Живий ринок</h2>
+<p class="lead" id="mktLead">Актуальні товари та ціни від гравців сервера у реальному часі.</p>
+<div style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;margin-top:20px">
+  <table style="width:100%;border-collapse:collapse;text-align:left">
+    <thead>
+      <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
+        <th style="padding:12px 16px" id="mktColItem">Товар</th>
+        <th style="padding:12px 16px" id="mktColSeller">Продавець</th>
+        <th style="padding:12px 16px;text-align:right" id="mktColPrice">Ціна</th>
+      </tr>
+    </thead>
+    <tbody id="mktBody">
+      <tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">Завантаження...</td></tr>
+    </tbody>
+  </table>
+</div>
+</div></section>
+
+<div id="playerModal" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:9999;align-items:center;justify-content:center;padding:16px">
+  <div style="background:#0f172a;border:1px solid rgba(255,255,255,.16);border-radius:16px;max-width:420px;width:100%;padding:24px;color:#f8fafc;position:relative">
+    <button onclick="document.getElementById('playerModal').style.display='none'" style="position:absolute;top:12px;right:14px;background:none;border:none;color:#94a3b8;font-size:20px;cursor:pointer">✕</button>
+    <div id="playerModalBody">Завантаження...</div>
+  </div>
+</div>
+
 <section class="sheet" id="download"><div class="in">
 <h2>Завантажити гру</h2>
 <div style="margin-top:36px">
@@ -1239,6 +1265,7 @@ function setLang(lang) {
     $('#bd').textContent = BI[activeIndex][1];
   }
   if (typeof renderLb === 'function') renderLb();
+  if (typeof renderMarket === 'function') renderMarket();
 }
 
 // Автовизначення мови або завантаження збереженої
@@ -1405,7 +1432,7 @@ function renderLb() {
       : `⭐ ${r.score}`;
     return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
       <td style="padding:11px 16px;font-weight:700">${medal}</td>
-      <td style="padding:11px 16px">${rt}${escLb(r.username)}</td>
+      <td style="padding:11px 16px">${rt}<a href="javascript:void(0)" onclick="openPlayerProfile('${escLb(r.username).replace(/'/g, "\\'")}')" style="color:#38bdf8;text-decoration:none;font-weight:600">${escLb(r.username)}</a></td>
       <td style="padding:11px 16px;text-align:right;font-weight:700">${val}</td>
     </tr>`;
   }).join('');
@@ -1419,6 +1446,82 @@ async function loadLeaderboard() {
   } catch (_) {}
 }
 loadLeaderboard();
+
+const mktItemNames = {
+  uk: ['Дерево','Камінь','Вугілля','Залізо','Смажена риба','Ягода','Хліб','Дошка','Палиця','Цегла','Золотий зливок','Діамант','Риба','Велика риба'],
+  en: ['Wood','Stone','Coal','Iron','Cooked Fish','Berry','Bread','Plank','Stick','Brick','Gold Ingot','Diamond','Fish','Big Fish'],
+  ru: ['Дерево','Камень','Уголь','Железо','Жареная рыба','Ягода','Хлеб','Доска','Палка','Кирпич','Золотой слиток','Алмаз','Рыба','Крупная рыба']
+};
+const mktLabels = {
+  uk: { h2:'🏪 Живий ринок', lead:'Актуальні товари та ціни від гравців сервера у реальному часі.', item:'Товар', seller:'Продавець', price:'Ціна', empty:'На ринку зараз немає активних лотів' },
+  en: { h2:'🏪 Live Market', lead:'Active player listings and prices on the server in real time.', item:'Item', seller:'Seller', price:'Price', empty:'No active market listings right now' },
+  ru: { h2:'🏪 Живой рынок', lead:'Актуальные товары и цены от игроков сервера в реальном времени.', item:'Товар', seller:'Продавец', price:'Цена', empty:'На рынке сейчас нет активных лотов' }
+};
+let mktData = [];
+function renderMarket() {
+  const lang = localStorage.getItem('lang') || 'uk';
+  const l = mktLabels[lang] || mktLabels.uk;
+  const names = mktItemNames[lang] || mktItemNames.uk;
+  if ($('#mktTitle')) $('#mktTitle').textContent = l.h2;
+  if ($('#mktLead')) $('#mktLead').textContent = l.lead;
+  if ($('#mktColItem')) $('#mktColItem').textContent = l.item;
+  if ($('#mktColSeller')) $('#mktColSeller').textContent = l.seller;
+  if ($('#mktColPrice')) $('#mktColPrice').textContent = l.price;
+  const tbody = $('#mktBody');
+  if (!tbody) return;
+  if (!mktData.length) {
+    tbody.innerHTML = `<tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">${escLb(l.empty)}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = mktData.map(o => {
+    const nm = names[o.item] || ('#' + o.item);
+    return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
+      <td style="padding:11px 16px"><strong>${escLb(nm)}</strong> ×${o.qty}</td>
+      <td style="padding:11px 16px"><a href="javascript:void(0)" onclick="openPlayerProfile('${escLb(o.seller_name).replace(/'/g, "\\'")}')" style="color:#38bdf8;text-decoration:none">${escLb(o.seller_name)}</a></td>
+      <td style="padding:11px 16px;text-align:right;font-weight:700;color:#fbbf24">🪙 ${o.price}</td>
+    </tr>`;
+  }).join('');
+}
+async function loadMarket() {
+  try {
+    const res = await fetch(API_URL + '/api/market');
+    const d = await res.json();
+    if (d && d.success) { mktData = d.offers || []; renderMarket(); }
+  } catch (_) {}
+}
+loadMarket();
+
+async function openPlayerProfile(username) {
+  const modal = $('#playerModal');
+  const body = $('#playerModalBody');
+  if (!modal || !body) return;
+  modal.style.display = 'flex';
+  body.innerHTML = '<div style="padding:16px;text-align:center">...</div>';
+  try {
+    const res = await fetch(API_URL + '/api/player/' + encodeURIComponent(username));
+    const d = await res.json();
+    if (!d.success || !d.player) {
+      body.innerHTML = '<p>Гравця не знайдено</p>';
+      return;
+    }
+    const p = d.player;
+    const badge = d.online ? '<span style="color:#4ade80;font-size:13px">● Онлайн</span>' : '<span style="color:#94a3b8;font-size:13px">○ Офлайн</span>';
+    const dc = p.discord_linked ? `<div style="margin-top:8px;color:#a5b4fc;font-size:13px">💬 Discord: ${escLb(p.discord_username || 'підключено')}</div>` : '';
+    body.innerHTML = `
+      <h3 style="margin:0 0 6px;font-size:22px">${escLb(p.username)} ${badge}</h3>
+      <div style="opacity:.7;font-size:13px;margin-bottom:14px">Роль: <b>${escLb(p.role)}</b></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">⭐ Очки<br><b>${p.score}</b></div>
+        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">🪙 Золото<br><b>${p.gold}</b></div>
+        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">🐟 Рекорд риби<br><b>${Number(p.big_fish||0).toFixed(2)} кг</b></div>
+        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">🏠 Будинки<br><b>${p.houses}</b></div>
+      </div>
+      ${dc}
+    `;
+  } catch (_) {
+    body.innerHTML = '<p>Помилка завантаження профілю</p>';
+  }
+}
 
 resize();requestAnimationFrame(loop);
 

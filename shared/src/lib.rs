@@ -96,6 +96,7 @@ pub fn role_tag(role: &str) -> &'static str {
         "developer" => "[DEV] ",
         "admin" => "[ADMIN] ",
         "moderator" => "[MOD] ",
+        "discord" => "[DC] ",
         _ => "",
     }
 }
@@ -106,8 +107,18 @@ pub fn role_color_hex(role: &str) -> u32 {
         "developer" => 0xd8b4fe,
         "admin" => 0x86efac,
         "moderator" => 0x7dd3fc,
+        "discord" => 0x5865f2,
         _ => 0xffffff,
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct DailyState {
+    pub streak: u32,
+    pub claimed_today: bool,
+    pub quest_progress: [u32; 3],
+    pub quest_targets: [u32; 3],
+    pub quest_claimed: [bool; 3],
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -198,6 +209,10 @@ pub enum ClientMsg {
     Withdraw { id: u32 },
     Report { target: String, reason: String },
     Chat { text: String },
+    Whisper { target: String, text: String },
+    ClaimDaily,
+    QuestProgress { kind: u8, amount: u32 },
+    ClaimQuest { idx: u8 },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -217,5 +232,8 @@ pub enum ServerMsg {
     Sold { id: u32, gold: u32 },
     Withdrawn { offer: Offer },
     Chat { sender: String, role: String, text: String },
+    Whisper { from: String, to: String, text: String },
+    DailyState { state: DailyState },
+    RewardGold { gold: u32, reason: String },
     Err { text: String },
 }
