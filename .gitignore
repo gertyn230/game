@@ -29,3 +29,9 @@ saves/
 latest.json
 FIXME.md
 TODO.md
+
+# Secrets & Node
+.env
+**/.env
+node_modules/
+**/node_modules/

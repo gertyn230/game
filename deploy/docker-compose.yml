@@ -47,6 +47,28 @@ services:
       game-server:
         condition: service_healthy
 
+  discord-bot:
+    build:
+      context: ../discord-bot
+      dockerfile: Dockerfile
+    image: pixel-village-discord-bot:latest
+    container_name: pixel-village-discord-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - GAME_API_URL=http://game-server:8080
+    networks:
+      - pixel-village-network
+    depends_on:
+      game-server:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"
+
 volumes:
   game-data:
     driver: local
