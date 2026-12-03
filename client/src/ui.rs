@@ -57,6 +57,9 @@ pub enum Cmd {
     // Репорт гравця з гри
     ReportSelect(u32),
     ReportSend(u8),
+    // Ігровий чат
+    ChatToggle,
+    ChatSend,
 }
 
 pub struct Btn {

@@ -275,6 +275,9 @@ async fn main() {
     let mut posted: HashMap<u32, (u8, u32)> = HashMap::new();
     let mut board_score: Vec<(String, u32)> = vec![];
     let mut board_fish: Vec<(String, f32, u32)> = vec![];
+    let mut chat_log: Vec<(String, String, String, f64)> = vec![];
+    let mut chat_open = false;
+    let mut chat_input = String::new();
     let mut send_t = 0.0f32;
     let mut stats_t = 0.0f32;
     let mut last_sent = (0.0f32, 0.0f32, 0u8, false, false, false, 0u8);
@@ -421,6 +424,13 @@ async fn main() {
                         g.say(&format!("{}: {} ×{}", texts.bought, texts.item_names[(offer.item as usize).min(NI - 1)], offer.qty), now);
                     }
                     ServerMsg::Err { text } => g.say(translate_messages::translate_message(&text, texts), now),
+                    ServerMsg::Chat { sender, role, text } => {
+                        chat_log.push((sender, role, text, now));
+                        if chat_log.len() > 30 {
+                            let excess = chat_log.len() - 30;
+                            chat_log.drain(0..excess);
+                        }
+                    }
                     ServerMsg::AuthSuccess { account } => {
                         let is_first = acc_ui.active.is_none();
                         acc_ui.active = Some(account.clone());
@@ -691,7 +701,7 @@ async fn main() {
         if ui.menu {
             ui.scroll -= mouse_wheel().1 * 40.0;
         }
-        let typing = (ui.menu && ui.tab == 5) || name_edit.is_some();
+        let typing = (ui.menu && ui.tab == 5) || name_edit.is_some() || chat_open;
         if ui.menu && ui.tab == 5 {
             if acc_ui.active.is_none() {
                 // Автоматично обираємо коректне активне поле для поточного режиму
@@ -879,8 +889,37 @@ async fn main() {
             if is_key_pressed(KeyCode::Enter) {
                 cmds.push(Cmd::NameOk);
             }
+        } else if chat_open {
+            let ctrl_down = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+            if ctrl_down && is_key_pressed(KeyCode::V) {
+                if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+                    for c in text.trim().chars() {
+                        if !c.is_control() && chat_input.chars().count() < 160 {
+                            chat_input.push(c);
+                        }
+                    }
+                }
+            }
+            while let Some(c) = get_char_pressed() {
+                if !c.is_control() && !ctrl_down && chat_input.chars().count() < 160 {
+                    chat_input.push(c);
+                }
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                chat_input.pop();
+            }
+            if is_key_pressed(KeyCode::Escape) {
+                chat_open = false;
+                chat_input.clear();
+            }
+            if is_key_pressed(KeyCode::Enter) {
+                cmds.push(Cmd::ChatSend);
+            }
         } else {
             while get_char_pressed().is_some() {}
+            if !ui.menu && is_key_pressed(KeyCode::Enter) {
+                cmds.push(Cmd::ChatToggle);
+            }
         }
         for (key, c) in [
             (KeyCode::F, Cmd::Eat),
@@ -1292,6 +1331,20 @@ async fn main() {
                 }
                 Cmd::AccountStartGame | Cmd::AccountCloseModal => {
                     // Ці команди обробляються тільки в головному меню
+                }
+                Cmd::ChatToggle => {
+                    chat_open = !chat_open;
+                    if !chat_open {
+                        chat_input.clear();
+                    }
+                }
+                Cmd::ChatSend => {
+                    let t = chat_input.trim().to_string();
+                    if !t.is_empty() {
+                        out.push(ClientMsg::Chat { text: t });
+                    }
+                    chat_input.clear();
+                    chat_open = false;
                 }
             }
         }
@@ -1746,6 +1799,7 @@ async fn main() {
                 let pill_w = ab * 0.75;
                 let pill_h = fs * 2.0;
                 let mobile_pills = [
+                    ("💬", "Чат", Cmd::ChatToggle, 0x3b6998),
                     ("🎒", texts.inventory, Cmd::Inventory, 0x7c4f24),
                     ("🔨", texts.craft, Cmd::CraftMenu, 0x2e6b3e),
                     ("🍴", texts.eat, Cmd::Eat, 0x6b5a3a),
@@ -1762,15 +1816,64 @@ async fn main() {
             } else {
                 // ПК, Linux, macOS: чистий екран без зайвих наекранних кнопок дій!
                 // Стильна смуга гарячих клавіш по центру внизу екрану:
-                let hint_str = texts.controls_desktop_hint;
+                let hint_str = format!("{}  •  [Enter] 💬", texts.controls_desktop_hint);
                 let hint_fs = fs * 0.8;
-                let bar_w = text_w(&font, hint_str, hint_fs) + fs * 2.2;
+                let bar_w = text_w(&font, &hint_str, hint_fs) + fs * 2.2;
                 let bar_h = fs * 1.7;
                 let bar_x = (sw - bar_w) / 2.0;
                 let bar_y = sh - pad - bar_h;
                 draw_rectangle(bar_x, bar_y, bar_w, bar_h, ha(0x0d111a, 0.85));
                 draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.2, ha(0x38bdf8, 0.45));
-                text_c(&font, hint_str, sw / 2.0, bar_y + bar_h * 0.65, hint_fs, Color::from_rgba(226, 232, 240, 240));
+                text_c(&font, &hint_str, sw / 2.0, bar_y + bar_h * 0.65, hint_fs, Color::from_rgba(226, 232, 240, 240));
+            }
+
+            // Ігровий чат (зліва знизу)
+            let chat_fs = (fs * 0.85).max(13.0);
+            let line_h = chat_fs * 1.45;
+            let chat_x = pad;
+            let chat_base_y = if is_mobile { sh - base * 0.25 } else { sh - pad - fs * 2.5 };
+            let visible_msgs: Vec<_> = chat_log
+                .iter()
+                .rev()
+                .filter(|(_, _, _, ts)| chat_open || now - *ts < 14.0)
+                .take(6)
+                .collect();
+            let mut cy_msg = chat_base_y - if chat_open { line_h * 1.6 } else { 0.0 };
+            for (sender, role, msg_text, _) in visible_msgs {
+                cy_msg -= line_h;
+                let tag = shared::role_tag(role);
+                let prefix = if tag.is_empty() { String::new() } else { format!("{} ", tag) };
+                let sender_part = format!("{}: ", sender);
+                let total_w = text_w(&font, &prefix, chat_fs) + text_w(&font, &sender_part, chat_fs) + text_w(&font, msg_text, chat_fs) + pad * 1.4;
+                draw_rectangle(chat_x, cy_msg, total_w.min(sw * 0.65), line_h - 2.0, ha(0x0b0f17, 0.72));
+                let mut tx_x = chat_x + pad * 0.6;
+                let tx_y = cy_msg + chat_fs * 1.05;
+                if !prefix.is_empty() {
+                    let rc = hx(shared::role_color_hex(role));
+                    text(&font, &prefix, tx_x, tx_y, chat_fs, rc);
+                    tx_x += text_w(&font, &prefix, chat_fs);
+                }
+                text(&font, &sender_part, tx_x, tx_y, chat_fs, hx(0xfbbf24));
+                tx_x += text_w(&font, &sender_part, chat_fs);
+                text(&font, msg_text, tx_x, tx_y, chat_fs, Color::from_rgba(241, 245, 249, 245));
+            }
+            if chat_open {
+                let box_w = (sw * 0.48).max(260.0).min(sw - pad * 2.0);
+                let box_h = line_h * 1.35;
+                let box_y = chat_base_y - box_h;
+                draw_rectangle(chat_x, box_y, box_w, box_h, ha(0x0f172a, 0.92));
+                draw_rectangle_lines(chat_x, box_y, box_w, box_h, 1.5, ha(0x38bdf8, 0.85));
+                let cursor = if (now * 2.0) as u64 % 2 == 0 { "_" } else { "" };
+                let shown: String = if chat_input.is_empty() {
+                    format!("> {}...", "Введіть повідомлення")
+                } else {
+                    format!("> {}{}", chat_input, cursor)
+                };
+                let col = if chat_input.is_empty() { ha(0x94a3b8, 0.8) } else { WHITE };
+                text(&font, &shown, chat_x + pad * 0.7, box_y + box_h * 0.68, chat_fs, col);
+                let btn_w = chat_fs * 4.5;
+                ui.button(&font, Rect::new(chat_x + box_w + 6.0, box_y, btn_w, box_h), "OK", Cmd::ChatSend, true, 0x2f7d36, chat_fs * 0.9);
+                ui.button(&font, Rect::new(chat_x + box_w + 12.0 + btn_w, box_y, box_h, box_h), "✕", Cmd::ChatToggle, true, 0x8a3b2e, chat_fs * 0.9);
             }
         } else {
             draw_menu(&mut ui, &font, &g, now, sw, sh, fs, &market, &posted, my_id, &board_score, &board_fish, &settings, texts, &acc_ui, &others);
@@ -2645,7 +2748,9 @@ fn draw_menu(
                 if yy < list.y || yy + rh2 > list.y + list.h {
                     continue;
                 }
-                let mine = Some(o.seller) == my_id || posted.contains_key(&o.id);
+                let mine = Some(o.seller) == my_id
+                    || posted.contains_key(&o.id)
+                    || acc_ui.active.as_ref().map(|a| a.username.as_str()) == Some(o.seller_name.as_str());
                 draw_rectangle(list.x, yy, list.w, rh2 - 4.0, ha(0x2a2d27, 0.9));
                 text(font, &format!("{}: {} ×{} {} {} {}", o.seller_name, texts.item_names[(o.item as usize).min(NI - 1)], o.qty, texts.for_gold, o.price, texts.gold_label), list.x + pad, yy + rh2 * 0.62, fs * 0.9, WHITE);
                 let can = mine || g.gold >= o.price;

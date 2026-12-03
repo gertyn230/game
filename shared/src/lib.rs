@@ -68,6 +68,8 @@ pub struct Mute {
     pub muted_at: i64,
     pub expires_at: Option<i64>,
     pub muted_by: String,
+    #[serde(default)]
+    pub account_email: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -195,6 +197,7 @@ pub enum ClientMsg {
     Buy { id: u32 },
     Withdraw { id: u32 },
     Report { target: String, reason: String },
+    Chat { text: String },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -213,5 +216,6 @@ pub enum ServerMsg {
     Bought { offer: Offer },
     Sold { id: u32, gold: u32 },
     Withdrawn { offer: Offer },
+    Chat { sender: String, role: String, text: String },
     Err { text: String },
 }

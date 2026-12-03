@@ -74,6 +74,7 @@ struct World {
     next_id: u32,
     dead: HashMap<u32, Instant>,
     offers: Vec<Offer>,
+    offer_emails: HashMap<u32, String>,
     next_offer: u32,
     bans: Vec<Ban>,
     mutes: Vec<Mute>,
@@ -83,6 +84,7 @@ struct World {
     ticket_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt)
     promo_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt)
     auth_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt) for register/login
+    chat_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt) for chat
 }
 
 #[derive(Clone)]
@@ -342,6 +344,22 @@ async fn main() {
     if let Ok(mutes) = db::load_active_mutes(&db).await {
         initial_world.mutes = mutes;
     }
+    if let Ok(stored_offers) = db::load_market_offers(&db).await {
+        let mut max_id = 0u32;
+        for so in stored_offers {
+            max_id = max_id.max(so.id);
+            initial_world.offer_emails.insert(so.id, so.seller_email);
+            initial_world.offers.push(Offer {
+                id: so.id,
+                seller: 0,
+                seller_name: so.seller_name,
+                item: so.item,
+                qty: so.qty,
+                price: so.price,
+            });
+        }
+        initial_world.next_offer = max_id;
+    }
 
     let (tx, _) = broadcast::channel::<String>(256);
     let app = App {
@@ -441,6 +459,7 @@ async fn main() {
         .route("/api/admin/config", get(api_get_config))
         .route("/api/admin/config/set", post(api_set_config))
         .route("/api/version", get(api_version))
+        .route("/api/leaderboard", get(api_leaderboard))
         .route("/ws", get(ws_handler))
         .with_state(app);
 
@@ -646,8 +665,20 @@ async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<Mu
         now + h.saturating_mul(3600)
     });
 
+    let mut account_email = {
+        let w = app.world.lock().await;
+        w.players
+            .iter()
+            .find(|(_, c)| c.state.name == player_name)
+            .and_then(|(_, c)| c.account_email.clone())
+    };
+    if account_email.is_none() {
+        account_email = db::find_email_by_username(&app.db, &player_name).await;
+    }
+
     let mute = Mute {
         player_name: player_name.clone(),
+        account_email: account_email.clone(),
         reason: reason.clone(),
         muted_at: now,
         expires_at,
@@ -658,13 +689,30 @@ async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<Mu
         let mut w = app.world.lock().await;
 
         // Видалити старий мут якщо є
-        w.mutes.retain(|m| m.player_name != player_name);
+        w.mutes.retain(|m| {
+            if m.player_name == player_name {
+                return false;
+            }
+            if let (Some(a), Some(ma)) = (&account_email, &m.account_email) {
+                if !ma.is_empty() && ma.eq_ignore_ascii_case(a) {
+                    return false;
+                }
+            }
+            true
+        });
         w.mutes.push(mute.clone());
 
         // Повідомити гравця якщо він онлайн
-        if let Some((_, c)) = w.players.iter().find(|(_, c)| c.state.name == player_name) {
-            let msg = format!("Вам видано мут: {}. Видав: {}", reason, muted_by);
-            reply(c, &ServerMsg::Err { text: msg });
+        for (_, c) in w.players.iter() {
+            let match_name = c.state.name == player_name;
+            let match_email = match (&account_email, &c.account_email) {
+                (Some(a), Some(ce)) => ce.eq_ignore_ascii_case(a),
+                _ => false,
+            };
+            if match_name || match_email {
+                let msg = format!("Вам видано мут: {}. Видав: {}", reason, muted_by);
+                reply(c, &ServerMsg::Err { text: msg });
+            }
         }
     }
 
@@ -686,15 +734,38 @@ async fn api_unmute(State(app): State<App>, headers: HeaderMap, Json(req): Json<
     };
 
     let player_name = req.player;
+    let mut account_email = {
+        let w = app.world.lock().await;
+        w.players
+            .iter()
+            .find(|(_, c)| c.state.name == player_name)
+            .and_then(|(_, c)| c.account_email.clone())
+    };
+    if account_email.is_none() {
+        account_email = db::find_email_by_username(&app.db, &player_name).await;
+    }
 
     let removed = {
         let mut w = app.world.lock().await;
         let before = w.mutes.len();
-        w.mutes.retain(|m| m.player_name != player_name);
+        w.mutes.retain(|m| {
+            if m.player_name == player_name {
+                return false;
+            }
+            if let (Some(a), Some(ma)) = (&account_email, &m.account_email) {
+                if !ma.is_empty() && ma.eq_ignore_ascii_case(a) {
+                    return false;
+                }
+            }
+            true
+        });
         before != w.mutes.len()
     };
 
     let _ = db::deactivate_mute(&app.db, &player_name, &staff.actor_name).await;
+    if let Some(email) = account_email.as_deref() {
+        let _ = db::deactivate_mute(&app.db, email, &staff.actor_name).await;
+    }
     if removed {
         let _ = db::add_log(&app.db, &staff.actor_name, &format!("Знято мут з гравця {}", player_name)).await;
     }
@@ -971,13 +1042,21 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
         }
     }
 
-    // Игрок вышел: его предложения снимаются (клиент вернёт предметы себе сам).
+    // Гість вийшов: його ефемерні пропозиції знімаються. Пропозиції авторизованих гравців залишаються в БД.
     let mut w = app.world.lock().await;
     let removed = w.players.remove(&id);
     let before = w.offers.len();
-    w.offers.retain(|o| o.seller != id);
-    if w.offers.len() != before {
-        let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
+    let w_ref = &mut *w;
+    let offer_emails = &w_ref.offer_emails;
+    let mut kept_offers = Vec::with_capacity(w_ref.offers.len());
+    for o in w_ref.offers.drain(..) {
+        if o.seller != id || offer_emails.contains_key(&o.id) {
+            kept_offers.push(o);
+        }
+    }
+    w_ref.offers = kept_offers;
+    if w_ref.offers.len() != before {
+        let _ = app.tx.send(enc(&ServerMsg::Market { offers: w_ref.offers.clone() }));
     }
 
     if let Some(c) = removed {
@@ -1021,8 +1100,29 @@ fn find_active_ban(w: &World, name: &str, email: Option<&str>) -> Option<Ban> {
         .cloned()
 }
 
+fn find_active_mute(w: &World, name: &str, email: Option<&str>) -> Option<Mute> {
+    let now = chrono::Utc::now().timestamp();
+    let email_lc = email.map(|e| e.trim().to_lowercase());
+    w.mutes
+        .iter()
+        .find(|m| {
+            let active = m.expires_at.is_none() || m.expires_at.unwrap() > now;
+            if !active {
+                return false;
+            }
+            let name_match = !name.is_empty() && m.player_name == name;
+            let email_match = match (&email_lc, &m.account_email) {
+                (Some(a), Some(me)) => !me.is_empty() && me.eq_ignore_ascii_case(a),
+                _ => false,
+            };
+            name_match || email_match
+        })
+        .cloned()
+}
+
 fn apply_authenticated_account(
     w: &mut World,
+    pool: &sqlx::SqlitePool,
     id: u32,
     account: shared::AccountData,
     device_info: Option<DeviceInfo>,
@@ -1034,8 +1134,17 @@ fn apply_authenticated_account(
         }
         return;
     }
+    let email = account.email.clone();
+    let mut tx_opt = None;
+    for o in w.offers.iter_mut() {
+        if let Some(se) = w.offer_emails.get(&o.id) {
+            if se.eq_ignore_ascii_case(&email) {
+                o.seller = id;
+            }
+        }
+    }
     if let Some(c) = w.players.get_mut(&id) {
-        c.account_email = Some(account.email.clone());
+        c.account_email = Some(email.clone());
         c.state.name = account.username.clone();
         c.state.role = account.role.clone();
         c.score = account.score;
@@ -1044,7 +1153,18 @@ fn apply_authenticated_account(
         c.state.x = account.x;
         c.state.y = account.y;
         c.device = device_info;
+        tx_opt = Some(c.tx.clone());
         reply(c, &ServerMsg::AuthSuccess { account });
+    }
+    if let Some(tx) = tx_opt {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            if let Ok(gold) = db::claim_pending_gold(&pool, &email).await {
+                if gold > 0 {
+                    let _ = tx.send(enc(&ServerMsg::Sold { id: 0, gold }));
+                }
+            }
+        });
     }
 }
 
@@ -1153,8 +1273,14 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             if item >= ITEM_COUNT || qty == 0 || qty > 100 || price == 0 || price > 50_000 {
                 return;
             }
+            let email_opt = w.players.get(&id).and_then(|c| c.account_email.clone());
             // Limit to max 5 concurrent market offers per player
-            let player_offers_count = w.offers.iter().filter(|o| o.seller == id).count();
+            let player_offers_count = w.offers.iter().filter(|o| {
+                o.seller == id || match (&email_opt, w.offer_emails.get(&o.id)) {
+                    (Some(e), Some(se)) => e.eq_ignore_ascii_case(se),
+                    _ => false,
+                }
+            }).count();
             if player_offers_count >= 5 {
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::Err { text: "Максимум 5 активних пропозицій на ринку".into() });
@@ -1167,14 +1293,37 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 }
                 return;
             }
-            w.next_offer += 1;
             let name = w.players.get(&id).map(|c| c.state.name.clone()).unwrap_or_default();
-            let offer = Offer { id: w.next_offer, seller: id, seller_name: name, item, qty, price };
-            w.offers.push(offer.clone());
-            if let Some(c) = w.players.get(&id) {
-                reply(c, &ServerMsg::Posted { offer });
+            if let Some(email) = email_opt {
+                drop(w);
+                match db::insert_market_offer(&app.db, &email, &name, item, qty, price).await {
+                    Ok(db_id) => {
+                        let mut w = app.world.lock().await;
+                        w.next_offer = w.next_offer.max(db_id);
+                        let offer = Offer { id: db_id, seller: id, seller_name: name, item, qty, price };
+                        w.offer_emails.insert(db_id, email);
+                        w.offers.push(offer.clone());
+                        if let Some(c) = w.players.get(&id) {
+                            reply(c, &ServerMsg::Posted { offer });
+                        }
+                        let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
+                    }
+                    Err(_) => {
+                        let w = app.world.lock().await;
+                        if let Some(c) = w.players.get(&id) {
+                            reply(c, &ServerMsg::Err { text: "Помилка збереження лоту на ринку".into() });
+                        }
+                    }
+                }
+            } else {
+                w.next_offer += 1;
+                let offer = Offer { id: w.next_offer, seller: id, seller_name: name, item, qty, price };
+                w.offers.push(offer.clone());
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Posted { offer });
+                }
+                let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
             }
-            let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
         }
         ClientMsg::Buy { id: oid } => {
             let Some(pos) = w.offers.iter().position(|o| o.id == oid) else {
@@ -1183,22 +1332,68 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 }
                 return;
             };
-            if w.offers[pos].seller == id {
+            let buyer_email = w.players.get(&id).and_then(|c| c.account_email.clone());
+            let seller_email = w.offer_emails.get(&oid).cloned();
+            let same_email = match (&buyer_email, &seller_email) {
+                (Some(be), Some(se)) => be.eq_ignore_ascii_case(se),
+                _ => false,
+            };
+            if w.offers[pos].seller == id || same_email {
                 return;
             }
             let offer = w.offers.remove(pos);
+            w.offer_emails.remove(&oid);
             if let Some(c) = w.players.get(&id) {
                 reply(c, &ServerMsg::Bought { offer: offer.clone() });
             }
-            if let Some(s) = w.players.get(&offer.seller) {
+            let online_seller = w.players.get(&offer.seller).or_else(|| {
+                seller_email.as_ref().and_then(|se| {
+                    w.players.values().find(|c| {
+                        c.account_email.as_ref().map(|ce| ce.eq_ignore_ascii_case(se)).unwrap_or(false)
+                    })
+                })
+            });
+            if let Some(s) = online_seller {
                 reply(s, &ServerMsg::Sold { id: offer.id, gold: offer.price });
+                if seller_email.is_some() {
+                    let pool = app.db.clone();
+                    tokio::spawn(async move {
+                        let _ = db::delete_market_offer(&pool, oid).await;
+                    });
+                }
+            } else if let Some(se) = seller_email {
+                let pool = app.db.clone();
+                let gold = offer.price;
+                tokio::spawn(async move {
+                    let _ = db::delete_market_offer(&pool, oid).await;
+                    let _ = db::credit_offline_sale_gold(&pool, &se, gold).await;
+                });
             }
-            // TODO #68: Persist offline sales so sellers receive gold on reconnect
             let _ = app.tx.send(enc(&ServerMsg::Market { offers: w.offers.clone() }));
         }
         ClientMsg::Withdraw { id: oid } => {
-            if let Some(pos) = w.offers.iter().position(|o| o.id == oid && o.seller == id) {
+            let caller_email = w.players.get(&id).and_then(|c| c.account_email.clone());
+            let pos = w.offers.iter().position(|o| {
+                if o.id != oid {
+                    return false;
+                }
+                if o.seller == id {
+                    return true;
+                }
+                match (&caller_email, w.offer_emails.get(&oid)) {
+                    (Some(ce), Some(se)) => ce.eq_ignore_ascii_case(se),
+                    _ => false,
+                }
+            });
+            if let Some(pos) = pos {
                 let offer = w.offers.remove(pos);
+                let persisted = w.offer_emails.remove(&oid).is_some();
+                if persisted {
+                    let pool = app.db.clone();
+                    tokio::spawn(async move {
+                        let _ = db::delete_market_offer(&pool, oid).await;
+                    });
+                }
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::Withdrawn { offer });
                 }
@@ -1224,7 +1419,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::register_account(&app.db, &email, &username, &password).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
+                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1251,7 +1446,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::login_account(&app.db, &email, &password).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
+                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1264,7 +1459,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::google_login_account(&app.db, &email, &username, &firebase_uid).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
+                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1277,7 +1472,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let res = db::login_with_code(&app.db, &code).await;
             let mut w = app.world.lock().await;
             match res {
-                Ok(account) => apply_authenticated_account(&mut w, id, account, device_info),
+                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
                 Err(reason) => {
                     if let Some(c) = w.players.get(&id) {
                         reply(c, &ServerMsg::AuthFailed { reason });
@@ -1359,6 +1554,53 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             if let Some(c) = w.players.get(&id) {
                 reply(c, &ServerMsg::Err { text: format!("✅ Скаргу на {} надіслано модераторам!", clean_target) });
             }
+        }
+        ClientMsg::Chat { text } => {
+            let Some(c) = w.players.get(&id) else { return };
+            if c.state.name.is_empty() {
+                return;
+            }
+            let sender_name = c.state.name.clone();
+            let sender_role = c.state.role.clone();
+            let sender_email = c.account_email.clone();
+            let client_ip = c.ip.clone();
+
+            if let Some(m) = find_active_mute(&w, &sender_name, sender_email.as_deref()) {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: format!("🔇 Ви в муті: {}. Видав: {}", m.reason, m.muted_by) });
+                }
+                return;
+            }
+
+            let entry = w.chat_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
+            if entry.1.elapsed().as_secs() > 5 {
+                entry.0 = 0;
+                entry.1 = Instant::now();
+            }
+            entry.0 += 1;
+            if entry.0 > 5 {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Занадто часто! Зачекайте кілька секунд.".to_string() });
+                }
+                return;
+            }
+
+            let clean: String = text
+                .trim()
+                .chars()
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .take(160)
+                .collect();
+            let clean = clean.trim().to_string();
+            if clean.is_empty() {
+                return;
+            }
+
+            let _ = app.tx.send(enc(&ServerMsg::Chat {
+                sender: sender_name,
+                role: sender_role,
+                text: clean,
+            }));
         }
     }
 }
@@ -2444,6 +2686,22 @@ async fn api_account_delete(
         Err(err) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "success": false, "error": err })),
+        ).into_response(),
+    }
+}
+
+async fn api_leaderboard(State(app): State<App>) -> Response {
+    match db::get_public_leaderboard(&app.db).await {
+        Ok(lb) => Json(serde_json::json!({
+            "success": true,
+            "score": lb.by_score,
+            "gold": lb.by_gold,
+            "big_fish": lb.by_fish,
+            "houses": lb.by_houses,
+        })).into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "success": false, "error": "Database error" })),
         ).into_response(),
     }
 }

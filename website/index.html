@@ -490,6 +490,7 @@ a.btn.g:hover {
 <li><a href="#home">Головна</a></li>
 <li><a href="#about">Про гру</a></li>
 <li><a href="#features">Особливості</a></li>
+<li><a href="#leaderboard">🏆 Лідери</a></li>
 <li><a href="/wiki">📖 База знань</a></li>
 <li><a href="/updates">📰 Оновлення</a></li>
 </ul>
@@ -612,6 +613,31 @@ a.btn.g:hover {
       <div id="ticketMsg" class="feedback-msg" style="margin-top:0"></div>
     </div>
   </div>
+</div></section>
+
+<section class="sheet" id="leaderboard"><div class="in">
+<h2 id="lbTitle">🏆 Таблиця лідерів</h2>
+<p class="lead" id="lbLead">Найкращі будівельники, багатії та рибалки Pixel Village у реальному часі.</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 18px">
+  <button class="btn p lb-tab" data-cat="score" onclick="showLbCat('score')">🏆 Очки</button>
+  <button class="btn g lb-tab" data-cat="gold" onclick="showLbCat('gold')">🪙 Золото</button>
+  <button class="btn g lb-tab" data-cat="big_fish" onclick="showLbCat('big_fish')">🐟 Рибалка</button>
+  <button class="btn g lb-tab" data-cat="houses" onclick="showLbCat('houses')">🏠 Будинки</button>
+</div>
+<div id="lbWrap" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden">
+  <table style="width:100%;border-collapse:collapse;text-align:left">
+    <thead>
+      <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
+        <th style="padding:12px 16px;width:64px" id="lbColRank">#</th>
+        <th style="padding:12px 16px" id="lbColPlayer">Гравець</th>
+        <th style="padding:12px 16px;text-align:right" id="lbColVal">Результат</th>
+      </tr>
+    </thead>
+    <tbody id="lbBody">
+      <tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">Завантаження...</td></tr>
+    </tbody>
+  </table>
+</div>
 </div></section>
 
 <section class="sheet" id="download"><div class="in">
@@ -778,6 +804,7 @@ const translations = {
     nav_home: 'Головна',
     nav_about: 'Про гру',
     nav_features: 'Особливості',
+    nav_leaderboard: '🏆 Лідери',
     nav_wiki: '📖 База знань',
     nav_updates: '📰 Оновлення',
     nav_cabinet: '👤 Кабінет',
@@ -867,6 +894,7 @@ const translations = {
     nav_home: 'Home',
     nav_about: 'About',
     nav_features: 'Features',
+    nav_leaderboard: '🏆 Leaderboard',
     nav_wiki: '📖 Knowledge Base',
     nav_updates: '📰 Updates',
     nav_cabinet: '👤 Cabinet',
@@ -956,6 +984,7 @@ const translations = {
     nav_home: 'Главная',
     nav_about: 'Об игре',
     nav_features: 'Особенности',
+    nav_leaderboard: '🏆 Лидеры',
     nav_wiki: '📖 База знаний',
     nav_updates: '📰 Обновления',
     nav_cabinet: '👤 Кабинет',
@@ -1063,6 +1092,7 @@ function setLang(lang) {
   if (navA('#home')) navA('#home').textContent = t.nav_home;
   if (navA('#about')) navA('#about').textContent = t.nav_about;
   if (navA('#features')) navA('#features').textContent = t.nav_features;
+  if (navA('#leaderboard')) navA('#leaderboard').textContent = t.nav_leaderboard || '🏆 Лідери';
   if (navA('/wiki')) navA('/wiki').textContent = t.nav_wiki;
   if (navA('/updates')) navA('/updates').textContent = t.nav_updates;
   if ($('.btn-nav-acc')) $('.btn-nav-acc').textContent = t.nav_cabinet;
@@ -1208,6 +1238,7 @@ function setLang(lang) {
     $('#bn').textContent = BI[activeIndex][0];
     $('#bd').textContent = BI[activeIndex][1];
   }
+  if (typeof renderLb === 'function') renderLb();
 }
 
 // Автовизначення мови або завантаження збереженої
@@ -1331,6 +1362,63 @@ document.getElementById('btnSubmitTicket').onclick = async function() {
     btn.disabled = false;
   }
 };
+
+// Public Leaderboard
+let lbData = null;
+let lbCat = 'score';
+const lbLabels = {
+  uk: { h2: '🏆 Таблиця лідерів', lead: 'Найкращі будівельники, багатії та рибалки Pixel Village у реальному часі.', rank: '#', player: 'Гравець', val: 'Результат', empty: 'Поки що немає даних', score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рибалка', houses: '🏠 Будинки', kg: 'кг' },
+  en: { h2: '🏆 Leaderboard', lead: 'Top builders, tycoons and anglers of Pixel Village in real time.', rank: '#', player: 'Player', val: 'Result', empty: 'No entries yet', score: '🏆 Score', gold: '🪙 Gold', big_fish: '🐟 Fishing', houses: '🏠 Houses', kg: 'kg' },
+  ru: { h2: '🏆 Таблица лидеров', lead: 'Лучшие строители, богачи и рыбаки Pixel Village в реальном времени.', rank: '#', player: 'Игрок', val: 'Результат', empty: 'Пока нет данных', score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рыбалка', houses: '🏠 Дома', kg: 'кг' }
+};
+function escLb(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+}
+function renderLb() {
+  const lang = localStorage.getItem('lang') || 'uk';
+  const l = lbLabels[lang] || lbLabels.uk;
+  if ($('#lbTitle')) $('#lbTitle').textContent = l.h2;
+  if ($('#lbLead')) $('#lbLead').textContent = l.lead;
+  if ($('#lbColRank')) $('#lbColRank').textContent = l.rank;
+  if ($('#lbColPlayer')) $('#lbColPlayer').textContent = l.player;
+  if ($('#lbColVal')) $('#lbColVal').textContent = l.val;
+  $$('.lb-tab').forEach(b => {
+    const c = b.getAttribute('data-cat');
+    b.textContent = l[c] || c;
+    b.className = 'btn lb-tab ' + (c === lbCat ? 'p' : 'g');
+  });
+  const tbody = $('#lbBody');
+  if (!tbody || !lbData) return;
+  const rows = lbData[lbCat] || [];
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">${escLb(l.empty)}</td></tr>`;
+    return;
+  }
+  const roleColors = { owner:'#fbbf24', dev:'#c084fc', admin:'#f87171', moderator:'#60a5fa' };
+  const roleTags = { owner:'[OWNER]', dev:'[DEV]', admin:'[ADMIN]', moderator:'[MOD]' };
+  tbody.innerHTML = rows.map((r, i) => {
+    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+    const rt = roleTags[r.role] ? `<span style="color:${roleColors[r.role]};font-weight:700;margin-right:6px">${roleTags[r.role]}</span>` : '';
+    const val = lbCat === 'big_fish' ? `${Number(r.big_fish || 0).toFixed(2)} ${l.kg}`
+      : lbCat === 'gold' ? `🪙 ${r.gold}`
+      : lbCat === 'houses' ? `🏠 ${r.houses}`
+      : `⭐ ${r.score}`;
+    return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
+      <td style="padding:11px 16px;font-weight:700">${medal}</td>
+      <td style="padding:11px 16px">${rt}${escLb(r.username)}</td>
+      <td style="padding:11px 16px;text-align:right;font-weight:700">${val}</td>
+    </tr>`;
+  }).join('');
+}
+function showLbCat(cat) { lbCat = cat; renderLb(); }
+async function loadLeaderboard() {
+  try {
+    const res = await fetch(API_URL + '/api/leaderboard');
+    const d = await res.json();
+    if (d && d.success) { lbData = d; renderLb(); }
+  } catch (_) {}
+}
+loadLeaderboard();
 
 resize();requestAnimationFrame(loop);
 

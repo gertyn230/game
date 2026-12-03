@@ -254,6 +254,7 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
         CREATE TABLE IF NOT EXISTS mutes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             player_name TEXT NOT NULL,
+            account_email TEXT DEFAULT '',
             reason TEXT NOT NULL,
             muted_by TEXT NOT NULL,
             muted_at INTEGER NOT NULL,
@@ -261,6 +262,30 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
             active INTEGER NOT NULL DEFAULT 1,
             unmuted_at INTEGER,
             unmuted_by TEXT
+        )
+        "#
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query("ALTER TABLE mutes ADD COLUMN account_email TEXT DEFAULT ''")
+        .execute(&pool)
+        .await;
+
+    let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN pending_gold INTEGER NOT NULL DEFAULT 0")
+        .execute(&pool)
+        .await;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS market_offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            seller_email TEXT NOT NULL DEFAULT '',
+            seller_name TEXT NOT NULL,
+            item INTEGER NOT NULL,
+            qty INTEGER NOT NULL,
+            price INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
         )
         "#
     )
@@ -1449,17 +1474,21 @@ pub async fn load_active_bans(pool: &SqlitePool) -> Result<Vec<Ban>, sqlx::Error
 
 pub async fn record_mute(pool: &SqlitePool, mute: &Mute) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE player_name = ? AND active = 1")
+    let email_str = mute.account_email.as_deref().unwrap_or("").trim().to_lowercase();
+    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE (player_name = ? OR (? != '' AND LOWER(COALESCE(account_email, '')) = ?)) AND active = 1")
         .bind(now)
         .bind(&mute.muted_by)
         .bind(&mute.player_name)
+        .bind(&email_str)
+        .bind(&email_str)
         .execute(pool)
         .await?;
 
     sqlx::query(
-        "INSERT INTO mutes (player_name, reason, muted_by, muted_at, expires_at, active) VALUES (?, ?, ?, ?, ?, 1)"
+        "INSERT INTO mutes (player_name, account_email, reason, muted_by, muted_at, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, 1)"
     )
     .bind(&mute.player_name)
+    .bind(&email_str)
     .bind(&mute.reason)
     .bind(&mute.muted_by)
     .bind(mute.muted_at)
@@ -1470,12 +1499,14 @@ pub async fn record_mute(pool: &SqlitePool, mute: &Mute) -> Result<(), sqlx::Err
     Ok(())
 }
 
-pub async fn deactivate_mute(pool: &SqlitePool, player_name: &str, unmuted_by: &str) -> Result<(), sqlx::Error> {
+pub async fn deactivate_mute(pool: &SqlitePool, player_or_email: &str, unmuted_by: &str) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE player_name = ? AND active = 1")
+    let needle = player_or_email.trim();
+    sqlx::query("UPDATE mutes SET active = 0, unmuted_at = ?, unmuted_by = ? WHERE (player_name = ? OR LOWER(COALESCE(account_email, '')) = LOWER(?)) AND active = 1")
         .bind(now)
         .bind(unmuted_by)
-        .bind(player_name)
+        .bind(needle)
+        .bind(needle)
         .execute(pool)
         .await?;
     Ok(())
@@ -1489,19 +1520,23 @@ pub async fn load_active_mutes(pool: &SqlitePool) -> Result<Vec<Mute>, sqlx::Err
         .await;
 
     let rows = sqlx::query(
-        "SELECT player_name, reason, muted_at, expires_at, muted_by FROM mutes WHERE active = 1 ORDER BY id DESC"
+        "SELECT player_name, COALESCE(account_email, '') as account_email, reason, muted_at, expires_at, muted_by FROM mutes WHERE active = 1 ORDER BY id DESC"
     )
     .fetch_all(pool)
     .await?;
 
     Ok(rows
         .iter()
-        .map(|r| Mute {
-            player_name: r.get("player_name"),
-            reason: r.get("reason"),
-            muted_at: r.get("muted_at"),
-            expires_at: r.get("expires_at"),
-            muted_by: r.get("muted_by"),
+        .map(|r| {
+            let em: String = r.get("account_email");
+            Mute {
+                player_name: r.get("player_name"),
+                reason: r.get("reason"),
+                muted_at: r.get("muted_at"),
+                expires_at: r.get("expires_at"),
+                muted_by: r.get("muted_by"),
+                account_email: if em.trim().is_empty() { None } else { Some(em) },
+            }
         })
         .collect())
 }
@@ -1735,4 +1770,158 @@ pub async fn delete_account_gdpr(pool: &SqlitePool, email: &str) -> Result<u64, 
     }
 
     Ok(acc_id as u64)
+}
+
+// ---------------------------------------------------------
+// Постійний ринок, офлайн-продажі та публічний рейтинг
+// ---------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct StoredMarketOffer {
+    pub id: u32,
+    pub seller_email: String,
+    pub seller_name: String,
+    pub item: u8,
+    pub qty: u32,
+    pub price: u32,
+}
+
+pub async fn load_market_offers(pool: &SqlitePool) -> Result<Vec<StoredMarketOffer>, sqlx::Error> {
+    let rows = sqlx::query("SELECT id, seller_email, seller_name, item, qty, price FROM market_offers ORDER BY id ASC")
+        .fetch_all(pool)
+        .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| StoredMarketOffer {
+            id: r.get::<i64, _>("id").max(1) as u32,
+            seller_email: r.get("seller_email"),
+            seller_name: r.get("seller_name"),
+            item: r.get::<i64, _>("item").clamp(0, 255) as u8,
+            qty: r.get::<i64, _>("qty").max(1) as u32,
+            price: r.get::<i64, _>("price").max(1) as u32,
+        })
+        .collect())
+}
+
+pub async fn insert_market_offer(
+    pool: &SqlitePool,
+    seller_email: &str,
+    seller_name: &str,
+    item: u8,
+    qty: u32,
+    price: u32,
+) -> Result<u32, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let res = sqlx::query(
+        "INSERT INTO market_offers (seller_email, seller_name, item, qty, price, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .bind(seller_email.trim().to_lowercase())
+    .bind(seller_name.trim())
+    .bind(item as i64)
+    .bind(qty as i64)
+    .bind(price as i64)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    Ok(res.last_insert_rowid() as u32)
+}
+
+pub async fn delete_market_offer(pool: &SqlitePool, id: u32) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM market_offers WHERE id = ?")
+        .bind(id as i64)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn credit_offline_sale_gold(pool: &SqlitePool, seller_email: &str, gold: u32) -> Result<(), sqlx::Error> {
+    let email = seller_email.trim().to_lowercase();
+    if email.is_empty() || gold == 0 {
+        return Ok(());
+    }
+    sqlx::query("UPDATE accounts SET pending_gold = pending_gold + ? WHERE email = ?")
+        .bind(gold as i64)
+        .bind(&email)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn claim_pending_gold(pool: &SqlitePool, email: &str) -> Result<u32, sqlx::Error> {
+    let email = email.trim().to_lowercase();
+    let pending: i64 = sqlx::query_scalar("SELECT COALESCE(pending_gold, 0) FROM accounts WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or(0);
+
+    if pending > 0 {
+        sqlx::query("UPDATE accounts SET pending_gold = 0, gold = gold + ? WHERE email = ?")
+            .bind(pending)
+            .bind(&email)
+            .execute(pool)
+            .await?;
+        Ok(pending.min(u32::MAX as i64) as u32)
+    } else {
+        Ok(0)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardPlayer {
+    pub username: String,
+    pub role: String,
+    pub score: i64,
+    pub gold: i64,
+    pub fish: i64,
+    pub big_fish: f64,
+    pub houses: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicLeaderboard {
+    pub by_score: Vec<LeaderboardPlayer>,
+    pub by_gold: Vec<LeaderboardPlayer>,
+    pub by_fish: Vec<LeaderboardPlayer>,
+    pub by_houses: Vec<LeaderboardPlayer>,
+}
+
+async fn query_top_players(pool: &SqlitePool, order_col: &str) -> Result<Vec<LeaderboardPlayer>, sqlx::Error> {
+    let sql = format!(
+        "SELECT email, username, COALESCE(role, 'player') as role, score, gold, fish, big_fish, houses FROM accounts ORDER BY {} DESC, id ASC LIMIT 10",
+        order_col
+    );
+    let rows = sqlx::query(&sql).fetch_all(pool).await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let email: String = r.get("email");
+            let raw_role: String = r.get("role");
+            let role = if is_owner_email(&email) {
+                "owner".to_string()
+            } else {
+                normalize_role(&raw_role).to_string()
+            };
+            LeaderboardPlayer {
+                username: r.get("username"),
+                role,
+                score: r.get("score"),
+                gold: r.get("gold"),
+                fish: r.get("fish"),
+                big_fish: r.get("big_fish"),
+                houses: r.get("houses"),
+            }
+        })
+        .collect())
+}
+
+pub async fn get_public_leaderboard(pool: &SqlitePool) -> Result<PublicLeaderboard, sqlx::Error> {
+    Ok(PublicLeaderboard {
+        by_score: query_top_players(pool, "score").await?,
+        by_gold: query_top_players(pool, "gold").await?,
+        by_fish: query_top_players(pool, "big_fish").await?,
+        by_houses: query_top_players(pool, "houses").await?,
+    })
 }
