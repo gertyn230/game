@@ -357,7 +357,11 @@ impl SettingsMenu {
         if settings.music_enabled {
             let slider_y = y_music + fs * 2.8;
             let slider_w = card_w - 40.0;
-            settings.music_volume = self.draw_modern_slider(font, texts.music_volume, rect.x + 20.0, slider_y, slider_w, fs, settings.music_volume);
+            let new_vol = self.draw_modern_slider(font, texts.music_volume, rect.x + 20.0, slider_y, slider_w, fs, settings.music_volume);
+            if (new_vol - settings.music_volume).abs() > 0.001 {
+                settings.music_volume = new_vol;
+                save_settings(settings);
+            }
         }
 
         // 2) Звуки
@@ -379,7 +383,11 @@ impl SettingsMenu {
         if settings.sounds_enabled {
             let slider_y = y_sound + fs * 2.8;
             let slider_w = card_w - 40.0;
-            settings.sound_volume = self.draw_modern_slider(font, texts.sound_volume, rect.x + 20.0, slider_y, slider_w, fs, settings.sound_volume);
+            let new_svol = self.draw_modern_slider(font, texts.sound_volume, rect.x + 20.0, slider_y, slider_w, fs, settings.sound_volume);
+            if (new_svol - settings.sound_volume).abs() > 0.001 {
+                settings.sound_volume = new_svol;
+                save_settings(settings);
+            }
         }
     }
 

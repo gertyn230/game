@@ -199,6 +199,12 @@ async fn main() {
         next_frame().await;
     }
 
+    audio.update_settings(
+        settings.music_enabled,
+        settings.sounds_enabled,
+        settings.music_volume,
+        settings.sound_volume,
+    );
     if settings.music_enabled {
         audio.set_music_mode(audio::MusicMode::Menu);
     }
@@ -501,6 +507,13 @@ async fn main() {
         if !game_state.in_game {
             let account_user = acc_ui.active.as_ref().map(|a| a.username.as_str());
             let action = game_state.update(&font, &mut settings, account_user, g.gold);
+            audio.update_settings(
+                settings.music_enabled,
+                settings.sounds_enabled,
+                settings.music_volume,
+                settings.sound_volume,
+            );
+            audio.set_music_mode(audio::MusicMode::Menu);
             if let Some(act) = action {
                 audio.play("click");
                 match act {
@@ -1406,15 +1419,11 @@ async fn main() {
         g.particles.update(dt);
         let (px, py) = (g.x, g.y);
 
-        // Адаптивна музика (Меню / Шахта / Ніч / День)
-        let desired_music = if ui.menu {
-            audio::MusicMode::Menu
-        } else if g.in_mine {
+        // Адаптивна музика: однакова спокійна тема на поверхні та в меню, і окрема тема в шахті
+        let desired_music = if g.in_mine {
             audio::MusicMode::Mine
-        } else if g.night() > 0.35 {
-            audio::MusicMode::Night
         } else {
-            audio::MusicMode::Day
+            audio::MusicMode::Menu
         };
         audio.set_music_mode(desired_music);
 

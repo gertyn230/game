@@ -9,7 +9,6 @@ const PICKUP_WAV: &[u8] = include_bytes!("../assets/sounds/pickup.wav");
 const EAT_WAV: &[u8] = include_bytes!("../assets/sounds/eat.wav");
 const DRINK_WAV: &[u8] = include_bytes!("../assets/sounds/drink.wav");
 const CLICK_WAV: &[u8] = include_bytes!("../assets/sounds/click.wav");
-const STEP_WAV: &[u8] = include_bytes!("../assets/sounds/step.wav");
 const DEATH_WAV: &[u8] = include_bytes!("../assets/sounds/death.wav");
 const CRIT_WAV: &[u8] = include_bytes!("../assets/sounds/crit.wav");
 const MENU_MUSIC_WAV: &[u8] = include_bytes!("../assets/music/menu_music.wav");
