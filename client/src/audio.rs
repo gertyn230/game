@@ -57,23 +57,55 @@ fn synth_sfx<F: Fn(f32, f32) -> f32>(duration_sec: f32, sample_rate: u32, f: F) 
 }
 
 fn build_chop_wav() -> Vec<u8> {
-    synth_sfx(0.14, 22050, |t, p| {
-        let env = (1.0 - p).powi(2);
-        let freq = 175.0 - 95.0 * p;
+    synth_sfx(0.11, 22050, |t, p| {
+        let env = (1.0 - p).powf(2.2);
+        let freq = 140.0 - 75.0 * p;
         let body = (2.0 * PI * freq * t).sin();
-        let snap = ((t * 1400.0).sin() * (1.0 - p).powi(4)) * 0.25;
-        (body * 0.8 + snap) * env
+        body * 0.72 * env
     })
 }
 
 fn build_mine_wav() -> Vec<u8> {
-    synth_sfx(0.22, 22050, |t, p| {
+    let mut seed: u32 = 0x7F4A_7C15;
+    let sr = 22050u32;
+    let total = (0.14 * sr as f32) as usize;
+    let mut samples = Vec::with_capacity(total);
+    let mut lp = 0.0f32;
+    for i in 0..total {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+        lp = lp * 0.55 + noise * 0.45;
+        let t = i as f32 / sr as f32;
+        let p = i as f32 / total as f32;
+        let env = (1.0 - p).powf(2.4);
+        let thump = (2.0 * PI * (240.0 - 135.0 * p) * t).sin() * 0.65;
+        let tap = (2.0 * PI * 520.0 * t).sin() * (1.0 - p).powi(4) * 0.22;
+        samples.push(((thump + tap + lp * 0.25) * env * 22000.0) as i16);
+    }
+    encode_wav_i16(sr, &samples)
+}
+
+fn build_step_wav() -> Vec<u8> {
+    let mut seed: u32 = 0x42A1_9C37;
+    let sr = 22050u32;
+    let total = (0.065 * sr as f32) as usize;
+    let mut samples = Vec::with_capacity(total);
+    let mut lp = 0.0f32;
+    for i in 0..total {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+        lp = lp * 0.72 + noise * 0.28;
+        let t = i as f32 / sr as f32;
+        let p = i as f32 / total as f32;
         let env = (1.0 - p).powf(1.8);
-        let ring1 = (2.0 * PI * 980.0 * t).sin();
-        let ring2 = (2.0 * PI * 1480.0 * t).sin() * 0.6;
-        let clink = (2.0 * PI * 2210.0 * t).sin() * (1.0 - p).powi(3) * 0.35;
-        (ring1 * 0.5 + ring2 + clink) * env * 0.75
-    })
+        let thump = (2.0 * PI * (115.0 - 45.0 * p) * t).sin() * 0.55;
+        samples.push(((thump + lp * 0.45) * env * 15000.0) as i16);
+    }
+    encode_wav_i16(sr, &samples)
 }
 
 fn build_dig_wav() -> Vec<u8> {
@@ -196,6 +228,7 @@ impl AudioManager {
     pub async fn load_all(&mut self) {
         let chop_wav = build_chop_wav();
         let mine_wav = build_mine_wav();
+        let step_wav = build_step_wav();
         let dig_wav = build_dig_wav();
         let splash_wav = build_splash_wav();
         let coin_wav = build_coin_wav();
@@ -208,7 +241,7 @@ impl AudioManager {
             ("eat", EAT_WAV),
             ("drink", DRINK_WAV),
             ("click", CLICK_WAV),
-            ("step", STEP_WAV),
+            ("step", &step_wav),
             ("death", DEATH_WAV),
             ("crit", CRIT_WAV),
             ("chop", &chop_wav),

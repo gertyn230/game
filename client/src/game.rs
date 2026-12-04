@@ -528,25 +528,27 @@ impl Game {
                 return HitOutcome::PickupDrop;
             }
         }
-        // 1) звери и туши
+        // 1) звери и туши (лише на поверхні)
         let mut m_best = None;
         let mut md = 2.6f32;
-        for (i, m) in self.mobs.iter().enumerate() {
-            if m.kind == MobKind::Pet || m.cut {
-                continue;
-            }
-            let d_player = (m.x - self.x).powi(2) + (m.y - self.y).powi(2);
-            if d_player > 4.0 {
-                continue;
-            }
-            let d = if let Some((tx, ty)) = target {
-                (m.x - tx).powi(2) + (m.y - ty).powi(2)
-            } else {
-                d_player + if m.dead > 0.0 { 1.5 } else { 0.0 }
-            };
-            if d < md {
-                md = d;
-                m_best = Some(i);
+        if !self.in_mine {
+            for (i, m) in self.mobs.iter().enumerate() {
+                if m.kind == MobKind::Pet || m.cut {
+                    continue;
+                }
+                let d_player = (m.x - self.x).powi(2) + (m.y - self.y).powi(2);
+                if d_player > 4.0 {
+                    continue;
+                }
+                let d = if let Some((tx, ty)) = target {
+                    (m.x - tx).powi(2) + (m.y - ty).powi(2)
+                } else {
+                    d_player + if m.dead > 0.0 { 1.5 } else { 0.0 }
+                };
+                if d < md {
+                    md = d;
+                    m_best = Some(i);
+                }
             }
         }
         if let Some(i) = m_best {
@@ -754,12 +756,14 @@ impl Game {
             }
             (n.hp, Map::max_hp(n.kind))
         };
-        if kind == Kind::Tree {
-            self.play_sfx("chop");
-        } else if kind == Kind::Rock || kind.is_ore() {
-            self.play_sfx("mine");
-        } else {
-            self.play_sfx("pickup");
+        if hp_left > 0 {
+            if kind == Kind::Tree {
+                self.play_sfx("chop");
+            } else if kind == Kind::Rock || kind.is_ore() {
+                self.play_sfx("mine");
+            } else {
+                self.play_sfx("pickup");
+            }
         }
         let item = match kind {
             Kind::Tree => It::Wood,
@@ -958,7 +962,9 @@ impl Game {
         }
         self.fires.retain(|f| f.2 > now);
         self.dug.retain(|_, (_, t)| now - *t < 300.0);
-        self.mobs_tick(dt, now, texts);
+        if !self.in_mine {
+            self.mobs_tick(dt, now, texts);
+        }
     }
 
 }

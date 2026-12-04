@@ -1428,15 +1428,15 @@ async fn main() {
             audio.play("death");
         }
 
-        // Звук кроків (кожні ~0.35с під час руху)
+        // Звук кроків (перший крок миттєво, далі кожні 0.28с)
         if g.moving {
             step_timer += dt;
-            if step_timer > 0.35 {
+            if step_timer >= 0.28 {
                 step_timer = 0.0;
                 audio.play("step");
             }
         } else {
-            step_timer = 0.0;
+            step_timer = 0.28;
         }
 
         // ---------- сеть: отправка ----------
