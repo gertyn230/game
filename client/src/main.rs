@@ -2602,6 +2602,11 @@ fn draw_menu(
     let account_label = match settings.language {
         Language::Ukrainian => "Акаунт",
         Language::English => "Account",
+        Language::Polish => "Konto",
+        Language::German => "Konto",
+        Language::Spanish => "Cuenta",
+        Language::French => "Compte",
+        Language::Portuguese => "Conta",
         Language::Russian => "Аккаунт",
     };
     let tabs = [texts.inventory, texts.craft, texts.market, texts.leaderboard, texts.settings, account_label];
@@ -2962,6 +2967,11 @@ fn draw_menu(
             let online_title = match settings.language {
                 Language::Ukrainian => "Гравці онлайн (Скарга)",
                 Language::English => "Online Players (Report)",
+                Language::Polish => "Gracze online (Zgłoś)",
+                Language::German => "Spieler online (Melden)",
+                Language::Spanish => "Jugadores en línea (Reportar)",
+                Language::French => "Joueurs en ligne (Signaler)",
+                Language::Portuguese => "Jogadores online (Denunciar)",
                 Language::Russian => "Игроки онлайн (Жалоба)",
             };
             text(font, online_title, right_x + pad, ry, fs * 1.05, hx(0xf59e0b));
@@ -2971,6 +2981,11 @@ fn draw_menu(
                 let prompt = match settings.language {
                     Language::Ukrainian => format!("Скарга на: {}", target_name),
                     Language::English => format!("Report player: {}", target_name),
+                    Language::Polish => format!("Zgłoś gracza: {}", target_name),
+                    Language::German => format!("Spieler melden: {}", target_name),
+                    Language::Spanish => format!("Reportar a: {}", target_name),
+                    Language::French => format!("Signaler : {}", target_name),
+                    Language::Portuguese => format!("Denunciar: {}", target_name),
                     Language::Russian => format!("Жалоба на: {}", target_name),
                 };
                 text(font, &prompt, right_x + pad, ry, fs * 0.95, WHITE);
@@ -2986,6 +3001,36 @@ fn draw_menu(
                         "2. Spam / Harassment",
                         "3. Griefing / Blocking",
                         "4. Other violation",
+                    ],
+                    Language::Polish => [
+                        "1. Cheaty / Błędy",
+                        "2. Spam / Obrażanie",
+                        "3. Griefing / Blokowanie",
+                        "4. Inne naruszenie",
+                    ],
+                    Language::German => [
+                        "1. Cheats / Exploits",
+                        "2. Spam / Beleidigung",
+                        "3. Griefing / Blockieren",
+                        "4. Sonstiger Verstoß",
+                    ],
+                    Language::Spanish => [
+                        "1. Trampas / Exploits",
+                        "2. Spam / Acoso",
+                        "3. Griefing / Bloqueo",
+                        "4. Otra infracción",
+                    ],
+                    Language::French => [
+                        "1. Triche / Exploits",
+                        "2. Spam / Harcèlement",
+                        "3. Griefing / Blocage",
+                        "4. Autre infraction",
+                    ],
+                    Language::Portuguese => [
+                        "1. Trapaças / Exploits",
+                        "2. Spam / Assédio",
+                        "3. Griefing / Bloqueio",
+                        "4. Outra violação",
                     ],
                     Language::Russian => [
                         "1. Читы / Нарушение правил",
@@ -3007,11 +3052,7 @@ fn draw_menu(
                     );
                 }
                 ry += fs * 2.5;
-                let cancel_lbl = match settings.language {
-                    Language::Ukrainian => "Скасувати",
-                    Language::English => "Cancel",
-                    Language::Russian => "Отмена",
-                };
+                let cancel_lbl = texts.cancel;
                 ui.button(
                     font,
                     Rect::new(right_x + pad, ry - fs * 1.5, right_w - pad * 2.0, fs * 1.9),
@@ -3026,6 +3067,11 @@ fn draw_menu(
                 let empty_lbl = match settings.language {
                     Language::Ukrainian => "Інших гравців зараз немає",
                     Language::English => "No other players online",
+                    Language::Polish => "Brak innych graczy online",
+                    Language::German => "Keine anderen Spieler online",
+                    Language::Spanish => "No hay otros jugadores en línea",
+                    Language::French => "Aucun autre joueur en ligne",
+                    Language::Portuguese => "Nenhum outro jogador online",
                     Language::Russian => "Других игроков сейчас нет",
                 };
                 text(font, empty_lbl, right_x + pad, ry, fs * 0.9, ha(0xffffff, 0.55));
@@ -3035,6 +3081,11 @@ fn draw_menu(
                 let report_btn_lbl = match settings.language {
                     Language::Ukrainian => "⚠ Скарга",
                     Language::English => "⚠ Report",
+                    Language::Polish => "⚠ Zgłoś",
+                    Language::German => "⚠ Melden",
+                    Language::Spanish => "⚠ Reportar",
+                    Language::French => "⚠ Signaler",
+                    Language::Portuguese => "⚠ Denunciar",
                     Language::Russian => "⚠ Жалоба",
                 };
                 for peer in sorted_peers.into_iter().take(10) {
@@ -3082,13 +3133,7 @@ fn draw_menu(
                     let bh = fs * 2.8;
                     let bw = body.w.min(fs * 22.0);
                     text(font, texts.language, body.x + pad, sbody_y + fs * 0.9, fs * 1.1, WHITE);
-                    let lang_names = ["🇺🇦 Українська", "🇬🇧 English", "🇷🇺 Русский"];
-                    let current_lang = match settings.language {
-                        Language::Ukrainian => 0,
-                        Language::English => 1,
-                        Language::Russian => 2,
-                    };
-                    ui.button(font, Rect::new(body.x + pad, sbody_y + fs * 1.5, bw, bh), lang_names[current_lang], Cmd::ChangeLanguage, true, 0x0284c7, fs);
+                    ui.button(font, Rect::new(body.x + pad, sbody_y + fs * 1.5, bw, bh), settings.language.name(), Cmd::ChangeLanguage, true, 0x0284c7, fs);
 
                     let y_actions = sbody_y + fs * 5.2;
                     text(font, texts.actions, body.x + pad, y_actions, fs * 1.05, Color::from_rgba(148, 163, 184, 255));

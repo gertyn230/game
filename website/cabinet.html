@@ -1095,7 +1095,7 @@ function setLang(lang) {
   currentLang = lang;
   localStorage.setItem('lang', lang);
   document.documentElement.lang = lang;
-  const t = translations[lang] || translations.uk;
+  const t = translations[lang] || translations.en;
   document.title = t.title;
 
   document.querySelectorAll('.lang button').forEach(b => {
@@ -1790,6 +1790,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 });
 </script>
+<script src="/lang-picker.js"></script>
 
 </body>
 </html>

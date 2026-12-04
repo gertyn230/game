@@ -235,32 +235,32 @@ impl SettingsMenu {
 
     /// Вкладка "Загальні" (Мова + Сервер)
     fn draw_modern_general(&mut self, font: &Font, texts: &Texts, settings: &mut Settings, rect: Rect, fs: f32) {
-        // Секція вибору мови
+        // Секція вибору мови (зручна сітка 4×2 для 8 мов)
         text(font, texts.language, rect.x, rect.y + fs * 0.9, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
 
-        let languages = [
-            ("Українська", Language::Ukrainian),
-            ("English", Language::English),
-            ("Русский", Language::Russian),
-        ];
+        let cols = 4;
+        let gap_x = 8.0;
+        let gap_y = 8.0;
+        let lang_btn_w = (rect.w - gap_x * (cols as f32 - 1.0)) / cols as f32;
+        let lang_btn_h = fs * 2.4;
+        let lang_y = rect.y + fs * 1.5;
 
-        let lang_btn_w = (rect.w - 20.0) / 3.0;
-        let lang_btn_h = fs * 3.2;
-        let lang_y = rect.y + fs * 1.6;
-
-        for (i, (name, lang)) in languages.iter().enumerate() {
-            let bx = rect.x + i as f32 * (lang_btn_w + 10.0);
+        for (i, lang) in Language::ALL.iter().enumerate() {
+            let col = i % cols;
+            let row = i / cols;
+            let bx = rect.x + col as f32 * (lang_btn_w + gap_x);
+            let by = lang_y + row as f32 * (lang_btn_h + gap_y);
             let selected = settings.language == *lang;
-            let hovered = is_button_hovered(bx, lang_y, lang_btn_w, lang_btn_h);
+            let hovered = is_button_hovered(bx, by, lang_btn_w, lang_btn_h);
 
             let bg = if selected {
-                Color::from_rgba(14, 116, 144, 200)
+                Color::from_rgba(14, 116, 144, 210)
             } else if hovered {
                 Color::from_rgba(30, 41, 59, 230)
             } else {
                 Color::from_rgba(15, 23, 42, 180)
             };
-            draw_rectangle(bx, lang_y, lang_btn_w, lang_btn_h, bg);
+            draw_rectangle(bx, by, lang_btn_w, lang_btn_h, bg);
 
             let border = if selected {
                 Color::from_rgba(56, 189, 248, 255)
@@ -269,23 +269,29 @@ impl SettingsMenu {
             } else {
                 Color::from_rgba(51, 65, 85, 140)
             };
-            draw_rectangle_lines(bx, lang_y, lang_btn_w, lang_btn_h, if selected { 2.0 } else { 1.0 }, border);
+            draw_rectangle_lines(bx, by, lang_btn_w, lang_btn_h, if selected { 2.0 } else { 1.0 }, border);
 
-            // Неонова цятка активної мови
             if selected {
-                draw_circle(bx + 16.0, lang_y + lang_btn_h / 2.0, 3.5, Color::from_rgba(56, 189, 248, 255));
+                draw_circle(bx + 11.0, by + lang_btn_h / 2.0, 3.0, Color::from_rgba(56, 189, 248, 255));
             }
 
-            text_c(font, name, bx + lang_btn_w / 2.0, lang_y + lang_btn_h * 0.6, fs * 0.95, if selected { WHITE } else { Color::from_rgba(203, 213, 225, 255) });
+            text_c(
+                font,
+                lang.name(),
+                bx + lang_btn_w / 2.0,
+                by + lang_btn_h * 0.63,
+                fs * 0.85,
+                if selected { WHITE } else { Color::from_rgba(203, 213, 225, 255) },
+            );
 
-            if is_button_clicked(bx, lang_y, lang_btn_w, lang_btn_h) {
+            if is_button_clicked(bx, by, lang_btn_w, lang_btn_h) {
                 settings.language = *lang;
                 save_settings(settings);
             }
         }
 
         // Секція мобільного інтерфейсу (для сенсорних екранів або тестування)
-        let mob_section_y = lang_y + lang_btn_h + fs * 1.8;
+        let mob_section_y = lang_y + 2.0 * lang_btn_h + gap_y + fs * 1.1;
         let mob_card_w = rect.w;
         let mob_card_h = fs * 3.8;
         let mob_bg = Color::from_rgba(15, 23, 42, 180);
@@ -322,14 +328,6 @@ impl SettingsMenu {
         let ver_str = format!("Pixel Village  v{}", env!("CARGO_PKG_VERSION"));
         text(font, &ver_str, rect.x + 20.0, info_y + fs * 1.35, fs * 0.95, Color::from_rgba(203, 213, 225, 220));
         text(font, "pixel-village.online", rect.x + 20.0, info_y + fs * 2.35, fs * 0.75, Color::from_rgba(56, 189, 248, 200));
-
-        let mob_toggle_x = rect.x + mob_card_w - 75.0;
-        let mob_toggle_y = mob_section_y + (mob_card_h - 26.0) / 2.0;
-        let (mob_toggled, mob_val) = self.draw_modern_toggle(font, texts, mob_toggle_x, mob_toggle_y, settings.mobile_mode);
-        if mob_toggled {
-            settings.mobile_mode = mob_val;
-            save_settings(settings);
-        }
     }
 
     /// Вкладка "Звук" (Музика та Ефекти)

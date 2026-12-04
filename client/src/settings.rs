@@ -4,25 +4,64 @@ use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Language {
-    Ukrainian,
     English,
+    Ukrainian,
+    Polish,
+    German,
+    Spanish,
+    French,
+    Portuguese,
     Russian,
 }
 
 impl Language {
+    pub const ALL: [Language; 8] = [
+        Language::English,
+        Language::Ukrainian,
+        Language::Polish,
+        Language::German,
+        Language::Spanish,
+        Language::French,
+        Language::Portuguese,
+        Language::Russian,
+    ];
+
     pub fn code(&self) -> &str {
         match self {
-            Language::Ukrainian => "uk",
             Language::English => "en",
+            Language::Ukrainian => "uk",
+            Language::Polish => "pl",
+            Language::German => "de",
+            Language::Spanish => "es",
+            Language::French => "fr",
+            Language::Portuguese => "pt",
             Language::Russian => "ru",
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Ukrainian => "Українська",
+            Language::Polish => "Polski",
+            Language::German => "Deutsch",
+            Language::Spanish => "Español",
+            Language::French => "Français",
+            Language::Portuguese => "Português",
+            Language::Russian => "Русский",
         }
     }
 
     pub fn next(&self) -> Language {
         match self {
-            Language::Ukrainian => Language::English,
-            Language::English => Language::Russian,
-            Language::Russian => Language::Ukrainian,
+            Language::English => Language::Ukrainian,
+            Language::Ukrainian => Language::Polish,
+            Language::Polish => Language::German,
+            Language::German => Language::Spanish,
+            Language::Spanish => Language::French,
+            Language::French => Language::Portuguese,
+            Language::Portuguese => Language::Russian,
+            Language::Russian => Language::English,
         }
     }
 }

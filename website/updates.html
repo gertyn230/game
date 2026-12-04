@@ -429,7 +429,7 @@ const translations = {
 function setLang(lang) {
   localStorage.setItem('lang', lang);
   document.documentElement.lang = lang;
-  const t = translations[lang] || translations.uk;
+  const t = translations[lang] || translations.en;
   document.title = t.title;
 
   document.querySelectorAll('.lang button').forEach(b => {
@@ -478,6 +478,7 @@ const savedLang = localStorage.getItem('lang');
 const defaultLang = savedLang || 'en';
 setLang(defaultLang);
 </script>
+<script src="/lang-picker.js"></script>
 
 </body>
 </html>
