@@ -1,10 +1,10 @@
 //! Общий протокол между клиентом и сервером.
 use serde::{Deserialize, Serialize};
 
-pub const WORLD_SIZE: f32 = 40.0;
+pub const WORLD_SIZE: f32 = 128.0;
 pub const MAX_NAME_CHARS: usize = 16;
 pub const RESPAWN_SECS: u32 = 480;
-pub const NODE_COUNT_MAX: u32 = 1600;
+pub const NODE_COUNT_MAX: u32 = 16384;
 pub const ITEM_COUNT: u8 = 19;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

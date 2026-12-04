@@ -27,6 +27,7 @@ impl Game {
             Out::House => self.houses += 1,
         }
         let recipe_name = texts.recipe_names.get(i).copied().unwrap_or(r.name);
+        self.play_sfx("craft");
         self.say(&format!("{}: {}", texts.crafted_item, recipe_name), now);
     }
 

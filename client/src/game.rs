@@ -11,11 +11,11 @@ use crate::i18n::Texts;
 use crate::particles::ParticleSystem;
 
 pub const ANIMALS: [(MobKind, usize, f32, f32, f32, f32); 5] = [
-    (MobKind::Rabbit, 15, 10.0, 60.0, 10.0, 60.0),  // 15 кроликів на більшій карті
-    (MobKind::Wolf, 5, 15.0, 50.0, 15.0, 50.0),     // 5 вовків
-    (MobKind::Deer, 8, 20.0, 40.0, 20.0, 40.0),     // 8 оленів
-    (MobKind::Bear, 3, 10.0, 20.0, 10.0, 20.0),     // 3 ведмеді
-    (MobKind::Fox, 6, 25.0, 40.0, 25.0, 40.0),      // 6 лисиць
+    (MobKind::Rabbit, 24, 10.0, 105.0, 10.0, 105.0),
+    (MobKind::Wolf, 9, 15.0, 95.0, 15.0, 95.0),
+    (MobKind::Deer, 14, 15.0, 95.0, 15.0, 95.0),
+    (MobKind::Bear, 6, 12.0, 95.0, 12.0, 95.0),
+    (MobKind::Fox, 10, 20.0, 88.0, 20.0, 88.0),
 ];
 
 pub fn epoch() -> f64 {
@@ -183,6 +183,12 @@ pub struct Game {
     pub night_override: Option<f32>,
     /// Система частинок для візуальних ефектів
     pub particles: ParticleSystem,
+    /// Підземна шахта та стан перебування в ній
+    pub mine: MineMap,
+    pub in_mine: bool,
+    pub surface_pos: (f32, f32),
+    /// Черга звукових ефектів, синхронізованих із реальними діями
+    pub pending_sounds: Vec<&'static str>,
 }
 
 impl Game {
@@ -199,8 +205,8 @@ impl Game {
             inv: [0; NI],
             tools: [0; NT],
             gold: 20,
-            x: 40.5,
-            y: 40.5,
+            x: 64.5,
+            y: 64.5,
             face: 0,
             moving: false,
             hunger: 100.0,
@@ -227,7 +233,53 @@ impl Game {
             death_drop: None,
             night_override: std::env::var("PV_NIGHT").ok().and_then(|v| v.parse().ok()),
             particles: ParticleSystem::new(),
+            mine: MineMap::new(),
+            in_mine: false,
+            surface_pos: (64.5, 64.5),
+            pending_sounds: Vec::new(),
         }
+    }
+
+    pub fn play_sfx(&mut self, name: &'static str) {
+        self.pending_sounds.push(name);
+    }
+
+    pub fn near_mine_portal(&self) -> Option<(i32, i32)> {
+        if self.in_mine {
+            let (ex, ey) = self.mine.exit;
+            let d = (ex as f32 + 0.5 - self.x).powi(2) + (ey as f32 + 0.5 - self.y).powi(2);
+            (d <= 3.2).then_some((ex, ey))
+        } else {
+            MINE_ENTRANCES.iter().copied().find(|&(mx, my)| {
+                let d = (mx as f32 + 0.5 - self.x).powi(2) + (my as f32 + 0.5 - self.y).powi(2);
+                d <= 3.2
+            })
+        }
+    }
+
+    pub fn toggle_mine(&mut self, now: f64, texts: &Texts) -> bool {
+        if self.near_mine_portal().is_none() {
+            return false;
+        }
+        self.last_hit = now;
+        self.fish.ph = 0;
+        self.in_boat = false;
+        if self.in_mine {
+            self.in_mine = false;
+            self.x = self.surface_pos.0;
+            self.y = self.surface_pos.1;
+            self.play_sfx("mine_enter");
+            self.say("🌿 Ви вийшли на поверхню!", now);
+        } else {
+            self.surface_pos = (self.x, self.y);
+            self.in_mine = true;
+            self.x = self.mine.exit.0 as f32 + 0.5;
+            self.y = self.mine.exit.1 as f32 + 1.1;
+            self.play_sfx("mine_enter");
+            self.say("⛏️ Ви спустилися в шахту!", now);
+        }
+        let _ = texts;
+        true
     }
 
     pub fn say(&mut self, t: &str, now: f64) {
@@ -272,6 +324,17 @@ impl Game {
     }
 
     pub fn blocked(&self, x: f32, y: f32, player: bool, now: f64) -> bool {
+        if player && self.in_mine {
+            let mw = MINE_W as f32;
+            if x < 0.3 || y < 0.3 || x > mw - 0.3 || y > mw - 0.3 {
+                return true;
+            }
+            let (tx, ty) = (x.floor() as i32, y.floor() as i32);
+            if self.mine.terr_at(tx, ty) == MINE_WALL {
+                return true;
+            }
+            return matches!(self.mine.node_at(tx, ty), Some(n) if n.kind.blocks() && n.dead_until <= now);
+        }
         let w = W as f32;
         if x < 0.3 || y < 0.3 || x > w - 0.3 || y > w - 0.3 {
             return true;
@@ -393,9 +456,10 @@ impl Game {
         }
 
         // 3) Resource nodes
+        let nodes_slice = if self.in_mine { &self.mine.nodes } else { &self.map.nodes };
         let mut best_node = None;
         let mut best_node_d = 4.0f32;
-        for (i, n) in self.map.nodes.iter().enumerate() {
+        for (i, n) in nodes_slice.iter().enumerate() {
             if n.dead_until > now {
                 continue;
             }
@@ -554,6 +618,9 @@ impl Game {
                 self.mobs[i].dead = now;
                 self.got += 1;
                 self.say(texts.butcher_corpse, now);
+                self.play_sfx("crit");
+            } else {
+                self.play_sfx("hit");
             }
             return HitOutcome::HitMob {
                 kind,
@@ -563,10 +630,27 @@ impl Game {
                 killed,
             };
         }
-        // 2) ресурсы
+        // 1.5) Вхід або вихід із шахти (якщо стоїмо біля порталу)
+        if !self.in_mine {
+            if self.near_mine_portal().is_some() && target.is_none() {
+                self.toggle_mine(now, texts);
+                return HitOutcome::None;
+            }
+        } else if self.near_mine_portal().is_some() && target.is_none() {
+            // Якщо в шахті стоїмо біля сходів — виходимо на поверхню, якщо поруч немає ближчої руди
+            let has_close_ore = self.mine.nodes.iter().any(|n| {
+                n.dead_until <= now && ((n.x as f32 + 0.5 - self.x).powi(2) + (n.y as f32 + 0.5 - self.y).powi(2)) < 2.2
+            });
+            if !has_close_ore {
+                self.toggle_mine(now, texts);
+                return HitOutcome::None;
+            }
+        }
+        // 2) ресурсы (на поверхні або в шахті)
         let mut best = None;
         let mut bd = 2.25f32;
-        for (i, n) in self.map.nodes.iter().enumerate() {
+        let nodes_ref = if self.in_mine { &self.mine.nodes } else { &self.map.nodes };
+        for (i, n) in nodes_ref.iter().enumerate() {
             if n.dead_until > now {
                 continue;
             }
@@ -587,20 +671,27 @@ impl Game {
             }
         }
         let Some(i) = best else {
+            if self.near_mine_portal().is_some() {
+                self.toggle_mine(now, texts);
+                return HitOutcome::None;
+            }
             // 3) вода: рыбалка или питьё
-            if self.tool(Tl::Rod) && self.inv[It::Worm as usize] > 0 && self.fish.armed {
+            if !self.in_mine && self.tool(Tl::Rod) && self.inv[It::Worm as usize] > 0 && self.fish.armed {
                 if let Some((wx, wy)) = self.water_tile(4) {
                     self.cast(wx, wy, now, texts);
                     return HitOutcome::Fished;
                 }
             }
-            if self.near_water() {
+            if !self.in_mine && self.near_water() {
                 self.drink(now, texts);
                 return HitOutcome::Drank;
             }
             return HitOutcome::None;
         };
-        let (kind, nx, ny) = (self.map.nodes[i].kind, self.map.nodes[i].x, self.map.nodes[i].y);
+        let (kind, nx, ny) = {
+            let n = if self.in_mine { &self.mine.nodes[i] } else { &self.map.nodes[i] };
+            (n.kind, n.x, n.y)
+        };
         let mine = matches!(kind, Kind::Tree | Kind::Rock) || kind.is_ore();
         let bt = if mine { self.best_tool(kind != Kind::Tree) } else { None };
         let (tool, tier) = bt.map(|(t, r)| (Some(t), r)).unwrap_or((None, 0));
@@ -653,16 +744,23 @@ impl Game {
             self.use_tool(t, now, texts);
         }
         let (hp_left, max_hp) = {
-            let n = &mut self.map.nodes[i];
+            let n = if self.in_mine { &mut self.mine.nodes[i] } else { &mut self.map.nodes[i] };
             if n.hp == 0 {
                 n.hp = Map::max_hp(n.kind);
             }
             n.hp = n.hp.saturating_sub(1);
             if n.hp == 0 {
-                n.dead_until = now + RESPAWN_SECS;
+                n.dead_until = now + if self.in_mine { RESPAWN_SECS * 0.5 } else { RESPAWN_SECS };
             }
             (n.hp, Map::max_hp(n.kind))
         };
+        if kind == Kind::Tree {
+            self.play_sfx("chop");
+        } else if kind == Kind::Rock || kind.is_ore() {
+            self.play_sfx("mine");
+        } else {
+            self.play_sfx("pickup");
+        }
         let item = match kind {
             Kind::Tree => It::Wood,
             Kind::Rock => It::Stone,
@@ -691,19 +789,25 @@ impl Game {
                 count: 0,
             };
         }
-        let g: u32 = if matches!(kind, Kind::Tree | Kind::Rock) {
+        let mut g: u32 = if matches!(kind, Kind::Tree | Kind::Rock) {
             1 + tier as u32
         } else if kind.is_ore() {
-            1 + (tier as u32).div_ceil(2)
+            1 + (tier as u32).div_ceil(2) + if self.in_mine { 1 } else { 0 }
         } else if kind == Kind::Bush && self.tool(Tl::Basket) {
             self.use_tool(Tl::Basket, now, texts);
             2
         } else {
             1
         };
+        if self.in_mine && kind.is_ore() && g == 0 {
+            g = 1;
+        }
         self.inv[item as usize] += g;
         self.got += g;
-        out.push(ClientMsg::Dead { idx: (ny as u32) * W as u32 + nx as u32 });
+        self.play_sfx("pickup");
+        if !self.in_mine {
+            out.push(ClientMsg::Dead { idx: (ny as u32) * W as u32 + nx as u32 });
+        }
         HitOutcome::HitNode {
             kind,
             hp: 0,
@@ -783,14 +887,19 @@ impl Game {
             self.mobs.push(Mob::new(MobKind::Pet, self.x + 1.0, self.y));
         }
         if self.blocked(self.x, self.y, true, now) {
-            self.x = 40.5;
-            self.y = 40.5;
+            self.x = 64.5;
+            self.y = 64.5;
             self.in_boat = false;
         }
     }
 
     // ---------- смерть ----------
     fn die(&mut self, now: f64, texts: &Texts) {
+        if self.in_mine {
+            self.in_mine = false;
+            self.x = self.surface_pos.0;
+            self.y = self.surface_pos.1;
+        }
         // Зберігаємо речі на місці смерті
         self.death_drop = Some((self.x, self.y, self.inv, self.tools));
         self.inv = [0; NI];
@@ -799,9 +908,9 @@ impl Game {
         self.thirst = 60.0;
         self.energy = 60.0;
         self.hp = 60.0;
-        self.x = 20.5;
-        self.y = 20.5;
-        if self.blocked(self.x, self.y, true, now) { self.x = 40.5; self.y = 40.5; }
+        self.x = 64.5;
+        self.y = 64.5;
+        if self.blocked(self.x, self.y, true, now) { self.x = 64.5; self.y = 64.5; }
         self.in_boat = false;
         self.fish.ph = 0;
         self.say(texts.you_died_message, now);
@@ -1212,24 +1321,24 @@ mod tests {
     fn mobs_do_not_walk_through_obstacles_and_trees() {
         let mut g = Game::new();
         g.mobs.clear();
-        // Знаходимо або створюємо дерево на тайлі (42, 40)
-        if let Some(idx) = g.map.nodes.iter().position(|n| n.x == 42 && n.y == 40) {
+        // Знаходимо або створюємо дерево на тайлі (66, 64)
+        if let Some(idx) = g.map.nodes.iter().position(|n| n.x == 66 && n.y == 64) {
             g.map.nodes[idx].kind = Kind::Tree;
             g.map.nodes[idx].dead_until = 0.0;
         } else {
-            g.map.nodes.push(Node { x: 42, y: 40, kind: Kind::Tree, hp: 5, dead_until: 0.0 });
+            g.map.nodes.push(Node { x: 66, y: 64, kind: Kind::Tree, hp: 5, dead_until: 0.0 });
         }
-        // Гравець на (40.5, 40.5), кролик на (41.4, 40.5) прямо перед деревом
-        g.x = 40.5;
-        g.y = 40.5;
-        g.mobs.push(Mob::new(MobKind::Rabbit, 41.4, 40.5));
+        // Гравець на (64.5, 64.5), кролик на (65.4, 64.5) прямо перед деревом
+        g.x = 64.5;
+        g.y = 64.5;
+        g.mobs.push(Mob::new(MobKind::Rabbit, 65.4, 64.5));
         let texts = crate::i18n::get_texts(&crate::settings::Language::Ukrainian);
         for i in 0..60 {
             g.mobs_tick(0.05, 10.0 + i as f64 * 0.05, texts);
         }
         let rx = g.mobs[0].x;
         let ry = g.mobs[0].y;
-        let inside_tree = rx >= 42.0 && rx < 43.0 && ry >= 40.0 && ry < 41.0;
+        let inside_tree = rx >= 66.0 && rx < 67.0 && ry >= 64.0 && ry < 65.0;
         assert!(!inside_tree, "кролик не повинен заходити всередину дерева! rx={rx}, ry={ry}");
     }
 }

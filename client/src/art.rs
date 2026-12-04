@@ -807,7 +807,91 @@ pub fn build_minimap(map: &Map) -> Texture2D {
             img.set_pixel(x as u32, y as u32, hx(c));
         }
     }
+    // Маркери входів у шахти на мінікарті
+    for &(mx, my) in &MINE_ENTRANCES {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let px = mx + dx;
+                let py = my + dy;
+                if px >= 0 && py >= 0 && px < W as i32 && py < W as i32 {
+                    let col = if dx == 0 && dy == 0 { 0xffb703 } else { 0x3b2f2f };
+                    img.set_pixel(px as u32, py as u32, hx(col));
+                }
+            }
+        }
+    }
     let t = Texture2D::from_image(&img);
     t.set_filter(FilterMode::Nearest);
     t
+}
+
+pub fn draw_mine_entrance(sx: f32, sy: f32, u: f32, now: f64) {
+    // Кам'яна основа та арка входу в шахту
+    rc(sx, sy, u, 1.0, 2.0, 14.0, 12.0, hx(0x52525b));
+    rc(sx, sy, u, 2.0, 1.0, 12.0, 2.0, hx(0x71717a));
+    // Темний прохід у печеру
+    rc(sx, sy, u, 4.0, 5.0, 8.0, 9.0, hx(0x09090b));
+    // Дерев'яні балки кріплення
+    rc(sx, sy, u, 3.0, 4.0, 2.0, 10.0, hx(0x78350f));
+    rc(sx, sy, u, 11.0, 4.0, 2.0, 10.0, hx(0x78350f));
+    rc(sx, sy, u, 2.0, 3.0, 12.0, 2.0, hx(0x92400e));
+    // Рейки, що виходять із шахти
+    rc(sx, sy, u, 5.0, 11.0, 1.0, 5.0, hx(0x94a3b8));
+    rc(sx, sy, u, 10.0, 11.0, 1.0, 5.0, hx(0x94a3b8));
+    rc(sx, sy, u, 4.5, 13.0, 7.0, 1.0, hx(0x78350f));
+    // Мерехтливий ліхтар на балці
+    let flicker = 0.75 + 0.25 * (now as f32 * 9.0).sin().abs();
+    draw_circle(sx + 8.0 * u, sy + 5.0 * u, 4.5 * u, Color::new(1.0, 0.72, 0.22, 0.25 * flicker));
+    rc(sx, sy, u, 7.0, 4.5, 2.0, 2.0, hx(0xfbbf24));
+}
+
+pub fn draw_mine_tile(mine: &MineMap, tx: i32, ty: i32, sx: f32, sy: f32, ts: f32, u: f32, now: f64) {
+    let h = hash(tx, ty);
+    let t = mine.terr_at(tx, ty);
+    if t == MINE_WALL {
+        draw_rectangle(sx, sy, ts + 1.0, ts + 1.0, hx(if h.is_multiple_of(2) { 0x1e2028 } else { 0x171920 }));
+        rc(sx, sy, u, 0.0, 0.0, 16.0, 3.0, hx(0x2d313d));
+        if h.is_multiple_of(5) {
+            rc(sx, sy, u, ((h >> 3) % 10) as f32 + 2.0, ((h >> 6) % 8) as f32 + 4.0, 3.0, 2.0, hx(0x3a3f4e));
+        }
+    } else {
+        draw_rectangle(sx, sy, ts + 1.0, ts + 1.0, hx(if h.is_multiple_of(3) { 0x2c2e38 } else { 0x262831 }));
+        if h.is_multiple_of(6) {
+            rc(sx, sy, u, ((h >> 2) % 12) as f32 + 1.0, ((h >> 5) % 12) as f32 + 1.0, 2.0, 1.5, hx(0x3f4252));
+        }
+        // Рейки в головних коридорах
+        if tx == 18 && (4..=31).contains(&ty) {
+            rc(sx, sy, u, 5.0, 0.0, 1.0, 16.0, hx(0x64748b));
+            rc(sx, sy, u, 10.0, 0.0, 1.0, 16.0, hx(0x64748b));
+            if ty % 2 == 0 {
+                rc(sx, sy, u, 4.0, 6.0, 8.0, 1.5, hx(0x5c3a21));
+            }
+        }
+        if ty == 18 && (4..=31).contains(&tx) {
+            rc(sx, sy, u, 0.0, 5.0, 16.0, 1.0, hx(0x64748b));
+            rc(sx, sy, u, 0.0, 10.0, 16.0, 1.0, hx(0x64748b));
+            if tx % 2 == 0 {
+                rc(sx, sy, u, 6.0, 4.0, 1.5, 8.0, hx(0x5c3a21));
+            }
+        }
+        // Сходи-вихід на поверхню
+        if (tx, ty) == mine.exit {
+            rc(sx, sy, u, 3.0, 2.0, 10.0, 12.0, hx(0x0f172a));
+            rc(sx, sy, u, 4.0, 2.0, 1.5, 12.0, hx(0x92400e));
+            rc(sx, sy, u, 10.5, 2.0, 1.5, 12.0, hx(0x92400e));
+            for ry in [4.0, 7.0, 10.0] {
+                rc(sx, sy, u, 4.5, ry, 7.0, 1.3, hx(0xb45309));
+            }
+            let glow = 0.6 + 0.4 * (now as f32 * 4.0).sin().abs();
+            draw_circle(sx + 8.0 * u, sy + 8.0 * u, 6.0 * u, Color::new(0.4, 0.9, 0.55, 0.22 * glow));
+        }
+    }
+}
+
+pub fn draw_mine_torch(sx: f32, sy: f32, u: f32, now: f64) {
+    let flick = 0.8 + 0.2 * ((now as f32 * 11.0 + sx).sin()).abs();
+    draw_circle(sx, sy - 2.0 * u, 28.0 * u * flick, Color::new(1.0, 0.62, 0.15, 0.16));
+    rc(sx - 1.0 * u, sy - 2.0 * u, u, 0.0, 0.0, 2.0, 6.0, hx(0x78350f));
+    rc(sx - 1.5 * u, sy - 5.0 * u, u, 0.0, 0.0, 3.0, 3.0, hx(0xf59e0b));
+    rc(sx - 0.8 * u, sy - 6.0 * u, u, 0.0, 0.0, 1.6, 2.0, hx(0xfef08a));
 }

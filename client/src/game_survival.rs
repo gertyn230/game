@@ -15,11 +15,13 @@ impl Game {
         if self.hp < 80.0 && self.inv[It::Herb as usize] > 0 {
             self.inv[It::Herb as usize] -= 1;
             self.hp = (self.hp + 20.0).min(100.0);
+            self.play_sfx("eat");
             self.say(texts.herbs_heal, now);
             return;
         }
         // Bug #92: don't waste food when full
         if self.hunger >= 100.0 { self.say(texts.not_hungry, now); return; }
+        let mut ate = true;
         if self.inv[It::Roast as usize] > 0 {
             self.inv[It::Roast as usize] -= 1;
             h(self, 70.0, 25.0);
@@ -55,6 +57,11 @@ impl Game {
             self.inv[It::Herb as usize] -= 1;
             self.hp = (self.hp + 20.0).min(100.0);
             self.say(texts.herbs_heal, now);
+        } else {
+            ate = false;
+        }
+        if ate {
+            self.play_sfx("eat");
         }
     }
 
@@ -67,6 +74,7 @@ impl Game {
             self.thirst = (self.thirst + 15.0).min(100.0);
             self.last_hit = now;
             self.energy -= 0.3;
+            self.play_sfx("drink");
             self.say(texts.drinking_water, now);
         } else {
             self.say(texts.no_water_nearby, now);

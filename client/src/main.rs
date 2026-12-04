@@ -200,7 +200,7 @@ async fn main() {
     }
 
     if settings.music_enabled {
-        audio.play_music();
+        audio.set_music_mode(audio::MusicMode::Menu);
     }
 
     let env_name = std::env::var("PV_NAME").ok();
@@ -412,6 +412,7 @@ async fn main() {
                         // TODO #29: Gold should be server-authoritative
                         g.gold += gold;
                         g.say(&format!("{} +{gold} {}", texts.offer_sold, texts.gold_label), now);
+                        audio.play("coin");
                     }
                     ServerMsg::Withdrawn { offer } => {
                         posted.remove(&offer.id);
@@ -443,6 +444,7 @@ async fn main() {
                     ServerMsg::RewardGold { gold, reason } => {
                         g.gold += gold;
                         g.say(&reason, now);
+                        audio.play("coin");
                     }
                     ServerMsg::AuthSuccess { account } => {
                         let is_first = acc_ui.active.is_none();
@@ -991,18 +993,9 @@ async fn main() {
         let typing = name_edit.is_some() || (ui.menu && ui.rebinding.is_none()) || chat_open;
         for c in cmds {
             match c {
-                Cmd::Eat => {
-                    g.eat(now, texts);
-                    audio.play("eat");
-                }
-                Cmd::Drink => {
-                    g.drink(now, texts);
-                    audio.play("drink");
-                }
-                Cmd::Dig => {
-                    g.dig(now, texts);
-                    audio.play("hit");
-                }
+                Cmd::Eat => g.eat(now, texts),
+                Cmd::Drink => g.drink(now, texts),
+                Cmd::Dig => g.dig(now, texts),
                 Cmd::Tame => g.tame(now, texts),
                 Cmd::Boat => g.boat_toggle(now, texts),
                 // TODO #30: Bridges/fires/furnaces should sync via server
@@ -1107,13 +1100,11 @@ async fn main() {
                 }
                 Cmd::Craft(i) => {
                     g.craft(i, now, texts);
-                    audio.play("craft");
                     out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                 }
                 Cmd::Quick(j) => {
                     if let Some(&i) = g.quick_list(now).get(j) {
                         g.craft(i, now, texts);
-                        audio.play("craft");
                         out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                     }
                 }
@@ -1415,6 +1406,23 @@ async fn main() {
         g.particles.update(dt);
         let (px, py) = (g.x, g.y);
 
+        // Адаптивна музика (Меню / Шахта / Ніч / День)
+        let desired_music = if ui.menu {
+            audio::MusicMode::Menu
+        } else if g.in_mine {
+            audio::MusicMode::Mine
+        } else if g.night() > 0.35 {
+            audio::MusicMode::Night
+        } else {
+            audio::MusicMode::Day
+        };
+        audio.set_music_mode(desired_music);
+
+        // Звуки, синхронізовані з реальними діями гравця
+        for sfx in g.pending_sounds.drain(..) {
+            audio.play(sfx);
+        }
+
         // Звук смерті
         if hp_before > 0.0 && g.hp > 0.0 && g.hp < hp_before && g.death_drop.is_some() {
             audio.play("death");
@@ -1474,34 +1482,57 @@ async fn main() {
         }
 
         // ---------- рисование мира ----------
-        clear_background(hx(0x2b3a2b));
+        clear_background(hx(if g.in_mine { 0x101218 } else { 0x2b3a2b }));
         let x0 = (px - cx / ts).floor() as i32 - 1;
         let x1 = (px + cx / ts).ceil() as i32 + 1;
         let y0 = (py - cy / ts).floor() as i32 - 1;
         let y1 = (py + cy / ts).ceil() as i32 + 1;
         let scr = |tx: i32, ty: i32| (((tx as f32 - px) * ts + cx).floor(), ((ty as f32 - py) * ts + cy).floor());
         let wp = |x: f32, y: f32| (cx + (x - px) * ts, cy + (y - py) * ts);
-        for ty in y0..=y1 {
-            for tx in x0..=x1 {
-                let (sx, sy) = scr(tx, ty);
-                if tx < 0 || ty < 0 || tx >= W as i32 || ty >= W as i32 {
-                    draw_rectangle(sx, sy, ts + 1.0, ts + 1.0, hx(0x2b3a2b));
-                } else {
-                    draw_tile(&g.map, tx, ty, sx, sy, ts, u, now, g.bridges.contains(&(tx, ty)));
+        if g.in_mine {
+            for ty in y0..=y1 {
+                for tx in x0..=x1 {
+                    let (sx, sy) = scr(tx, ty);
+                    if tx < 0 || ty < 0 || tx >= MINE_W as i32 || ty >= MINE_W as i32 {
+                        draw_rectangle(sx, sy, ts + 1.0, ts + 1.0, hx(0x101218));
+                    } else {
+                        draw_mine_tile(&g.mine, tx, ty, sx, sy, ts, u, now);
+                    }
                 }
             }
-        }
-        for i in 0..g.houses.min(24) as i32 {
-            let (sx, sy) = scr(14 + i % 12, 15 - i / 12);
-            draw_house(sx, sy, u);
-        }
-        for f in &g.furn {
-            let (sx, sy) = wp(f.0, f.1);
-            draw_furnace(sx, sy, u, now);
-        }
-        for f in &g.fires {
-            let (sx, sy) = wp(f.0, f.1);
-            draw_fire(sx, sy, u, now);
+            for &(ftx, fty) in &g.mine.torches {
+                let (sx, sy) = wp(ftx, fty);
+                draw_mine_torch(sx, sy, u, now);
+            }
+        } else {
+            for ty in y0..=y1 {
+                for tx in x0..=x1 {
+                    let (sx, sy) = scr(tx, ty);
+                    if tx < 0 || ty < 0 || tx >= W as i32 || ty >= W as i32 {
+                        draw_rectangle(sx, sy, ts + 1.0, ts + 1.0, hx(0x2b3a2b));
+                    } else {
+                        draw_tile(&g.map, tx, ty, sx, sy, ts, u, now, g.bridges.contains(&(tx, ty)));
+                    }
+                }
+            }
+            for &(mx, my) in &MINE_ENTRANCES {
+                if mx >= x0 && mx <= x1 && my >= y0 && my <= y1 {
+                    let (sx, sy) = scr(mx, my);
+                    draw_mine_entrance(sx, sy, u, now);
+                }
+            }
+            for i in 0..g.houses.min(24) as i32 {
+                let (sx, sy) = scr(58 + i % 12, 60 - i / 12);
+                draw_house(sx, sy, u);
+            }
+            for f in &g.furn {
+                let (sx, sy) = wp(f.0, f.1);
+                draw_furnace(sx, sy, u, now);
+            }
+            for f in &g.fires {
+                let (sx, sy) = wp(f.0, f.1);
+                draw_fire(sx, sy, u, now);
+            }
         }
         let me_row = py.floor() as i32;
         let mut labels: Vec<(String, f32, f32, Color)> = vec![];
@@ -1524,25 +1555,27 @@ async fn main() {
                     continue;
                 }
                 for tx in x0..=x1 {
-                    if let Some(n) = g.map.node_at(tx, ty) {
+                    let node_opt = if g.in_mine { g.mine.node_at(tx, ty) } else { g.map.node_at(tx, ty) };
+                    if let Some(n) = node_opt {
                         let (sx, sy) = scr(tx, ty);
                         draw_node(n, sx, sy, u, now);
                     }
                 }
             }
             if pass == 0 {
-                for m in &g.mobs {
-                    let (sx, sy) = wp(m.x, m.y);
-                    draw_mob(m, sx, sy, u, now);
-                    if m.kind == game::MobKind::Pet && m.dead == 0.0 {
-                        labels.push((texts.pet_friend.into(), sx, sy - 11.0 * u, WHITE));
+                if !g.in_mine {
+                    for m in &g.mobs {
+                        let (sx, sy) = wp(m.x, m.y);
+                        draw_mob(m, sx, sy, u, now);
+                        if m.kind == game::MobKind::Pet && m.dead == 0.0 {
+                            labels.push((texts.pet_friend.into(), sx, sy - 11.0 * u, WHITE));
+                        }
                     }
-                }
-                for o in others.values() {
-                    let (ox, oy) = wp(o.dx, o.dy);
-                    let lk = Look {
-                        body: hx(PLAYER_COLORS[(o.st.color as usize) % 5]),
-                        face: o.st.face,
+                    for o in others.values() {
+                        let (ox, oy) = wp(o.dx, o.dy);
+                        let lk = Look {
+                            body: hx(PLAYER_COLORS[(o.st.color as usize) % 5]),
+                            face: o.st.face,
                         moving: o.st.moving,
                         coat: o.st.coat,
                         held: o.st.held,
@@ -1552,6 +1585,7 @@ async fn main() {
                     let (lx, ly) = person(ox, oy, k, now, &lk);
                     let display_name = format!("{}{}", shared::role_tag(&o.st.role), o.st.name);
                     labels.push((display_name, lx, ly, hx(shared::role_color_hex(&o.st.role))));
+                    }
                 }
                 let lk = Look { body: my_color, face: g.face, moving: g.moving, coat: g.tool(Tl::Coat), held, boat: g.in_boat, swing };
                 let (lx, ly) = person(cx, cy, k, now, &lk);
@@ -1651,24 +1685,36 @@ async fn main() {
             }
         }
         // TODO #77: Redundant second foreground-node rendering loop for pass==1 removed (already drawn in pass 1 above)
-        // ночь, свет костров, дождь
-        let al = g.night();
-        if al > 0.0 {
-            draw_rectangle(0.0, 0.0, sw, sh, ha(0x0a0f28, al.min(0.65)));
-            if al > 0.1 {
-                for f in &g.fires {
-                    let (fx, fy) = wp(f.0, f.1);
-                    for (r, a) in [(44.0, 0.10), (30.0, 0.12), (16.0, 0.16)] {
-                        draw_circle(fx, fy, r * u, ha(0xffaa46, a));
+        // ночь, свет костров, дождь (или атмосфера шахти)
+        if g.in_mine {
+            draw_rectangle(0.0, 0.0, sw, sh, ha(0x060810, 0.32));
+            draw_circle(cx, cy, 42.0 * u, ha(0xffb74d, 0.12));
+        } else {
+            let al = g.night();
+            if al > 0.0 {
+                draw_rectangle(0.0, 0.0, sw, sh, ha(0x0a0f28, al.min(0.65)));
+                if al > 0.1 {
+                    for f in &g.fires {
+                        let (fx, fy) = wp(f.0, f.1);
+                        for (r, a) in [(44.0, 0.10), (30.0, 0.12), (16.0, 0.16)] {
+                            draw_circle(fx, fy, r * u, ha(0xffaa46, a));
+                        }
                     }
                 }
             }
-        }
-        if g.rain() {
-            for _ in 0..60 {
-                let (rx, ry) = (rand::gen_range(0.0, sw), rand::gen_range(0.0, sh));
-                draw_line(rx, ry, rx - 2.0, ry + 9.0 * u, 1.5, ha(0xbed2ff, 0.55));
+            if g.rain() {
+                for _ in 0..60 {
+                    let (rx, ry) = (rand::gen_range(0.0, sw), rand::gen_range(0.0, sh));
+                    draw_line(rx, ry, rx - 2.0, ry + 9.0 * u, 1.5, ha(0xbed2ff, 0.55));
+                }
             }
+        }
+        if g.near_mine_portal().is_some() {
+            let hint = if g.in_mine { "[Пробіл / Клік] ⬆️ Вийти на поверхню" } else { "[Пробіл / Клік] ⛏️ Увійти в шахту" };
+            let hw = text_w(&font, hint, fs * 0.9) + fs * 1.4;
+            draw_rectangle(cx - hw / 2.0, cy - fs * 4.5, hw, fs * 1.7, ha(0x0b0f17, 0.88));
+            draw_rectangle_lines(cx - hw / 2.0, cy - fs * 4.5, hw, fs * 1.7, 1.5, hx(0xfbbf24));
+            text_c(&font, hint, cx, cy - fs * 3.3, fs * 0.9, hx(0xfef08a));
         }
         for (s, x, y, col) in &labels {
             label_col(&font, s, *x, *y, ts * 0.3, *col);
@@ -1711,7 +1757,8 @@ async fn main() {
             let (a, b) = mp(o.dx, o.dy);
             draw_rectangle(a - 2.0, b - 2.0, 4.0, 4.0, hx(PLAYER_COLORS[(o.st.color as usize) % 5]));
         }
-        let (a, b) = mp(px, py);
+        let (map_px, map_py) = if g.in_mine { g.surface_pos } else { (px, py) };
+        let (a, b) = mp(map_px, map_py);
         draw_rectangle(a - 3.5, b - 3.5, 7.0, 7.0, BLACK);
         draw_rectangle(a - 2.5, b - 2.5, 5.0, 5.0, my_color);
 

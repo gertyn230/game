@@ -27,6 +27,7 @@ impl Game {
         self.fish.bite = now + 2.5 + rnd() as f64 * 5.5;
         self.face_to(wx, wy);
         self.last_hit = now;
+        self.play_sfx("splash");
         self.say(texts.cast_rod, now);
     }
 
@@ -53,6 +54,7 @@ impl Game {
                 } else if now > self.fish.bite {
                     self.fish.ph = 2;
                     self.fish.t = now + 1.3;
+                    self.play_sfx("splash");
                     self.say(texts.fish_biting, now);
                 }
             }
@@ -96,6 +98,7 @@ impl Game {
                             self.biggest = wt;
                         }
                         let fish_name = texts.fish_names[self.fish.kind.min(3)];
+                        self.play_sfx("pickup");
                         self.say(&format!("{}: {} {} {}", texts.caught_fish, fish_name, wt, texts.kg_unit), now);
                     } else if self.fish.p <= 0.0 {
                         self.fish.ph = 0;

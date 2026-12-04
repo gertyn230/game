@@ -1281,8 +1281,9 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 }
                 // Check that player is close enough to harvest the node (<= 4.5 tiles)
                 if let Some(c) = w.players.get(&id) {
-                    let node_x = (idx % 40) as f32 + 0.5;
-                    let node_y = (idx / 40) as f32 + 0.5;
+                    let w_size = WORLD_SIZE as u32;
+                    let node_x = (idx % w_size) as f32 + 0.5;
+                    let node_y = (idx / w_size) as f32 + 0.5;
                     let dx = c.state.x - node_x;
                     let dy = c.state.y - node_y;
                     if (dx * dx + dy * dy) > 20.25 {
