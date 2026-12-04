@@ -747,7 +747,7 @@ footer {
         <div class="sec-card" style="grid-column:span 2">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
             <div>
-              <h3 style="margin-bottom:4px">💬 Прив'язка Discord</h3>
+              <h3 id="secDiscordTitle" style="margin-bottom:4px">💬 Прив'язка Discord</h3>
               <p id="discordStatusText" style="color:var(--mute);font-size:13.5px;margin:0">
                 Прив'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.
               </p>
@@ -884,6 +884,20 @@ const translations = {
     tickets_empty: 'Ви ще не надсилали звернень або скарг.',
     ticket_reply_from: '💬 Відповідь від',
     sec_danger_t: '⚠️ Видалення акаунту (GDPR)',
+    discord_t: '💬 Прив\'язка Discord',
+    discord_d: 'Прив\'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.',
+    discord_get: '🔗 Отримати код',
+    discord_unlink: 'Відв\'язати',
+    discord_linked: '✅ Прив\'язано до Discord:',
+    discord_wait: '⏳ Введи в Discord команду:',
+    discord_wait_tail: '(натисни на код, щоб скопіювати). Сторінка автоматично оновить статус після прив\'язки.',
+    discord_copied: '📋 Скопійовано:',
+    discord_copied_tail: '— встав це в чат Discord-сервера!',
+    discord_done: '🎉 Discord успішно прив\'язано',
+    discord_unlinked_msg: 'Discord відв\'язано від акаунту.',
+    fish_pcs: 'шт',
+    fish_kg: 'кг',
+    offline_txt: '⚪ Офлайн',
     sec_danger_d: 'Ви можете назавжди видалити свій акаунт та всі персональні дані (email, прогрес, інвентар, звернення) відповідно до правил GDPR, Google Play та App Store. Цю дію неможливо скасувати.',
     btn_open_delete: '🗑️ Видалити акаунт',
     del_modal_t: '🗑️ Підтвердження видалення акаунту',
@@ -960,6 +974,20 @@ const translations = {
     tickets_empty: 'You have not submitted any tickets or reports yet.',
     ticket_reply_from: '💬 Reply from',
     sec_danger_t: '⚠️ Account Deletion (GDPR)',
+    discord_t: '💬 Link Discord',
+    discord_d: 'Link your Discord to receive market sale notifications and automatic server roles.',
+    discord_get: '🔗 Get Code',
+    discord_unlink: 'Unlink',
+    discord_linked: '✅ Linked to Discord:',
+    discord_wait: '⏳ Run in Discord:',
+    discord_wait_tail: '(click code to copy). This page will update automatically once linked.',
+    discord_copied: '📋 Copied:',
+    discord_copied_tail: '— paste it in your Discord server chat!',
+    discord_done: '🎉 Discord successfully linked',
+    discord_unlinked_msg: 'Discord unlinked from your account.',
+    fish_pcs: 'pcs',
+    fish_kg: 'kg',
+    offline_txt: '⚪ Offline',
     sec_danger_d: 'You can permanently delete your account and all personal data (email, progress, inventory, tickets) in accordance with GDPR, Google Play, and App Store rules. This action cannot be undone.',
     btn_open_delete: '🗑️ Delete Account',
     del_modal_t: '🗑️ Confirm Account Deletion',
@@ -1036,6 +1064,20 @@ const translations = {
     tickets_empty: 'Вы ещё не отправляли обращений или жалоб.',
     ticket_reply_from: '💬 Ответ от',
     sec_danger_t: '⚠️ Удаление аккаунта (GDPR)',
+    discord_t: '💬 Привязка Discord',
+    discord_d: 'Привяжи Discord, чтобы получать уведомления о продажах на рынке и авто-роли на сервере.',
+    discord_get: '🔗 Получить код',
+    discord_unlink: 'Отвязать',
+    discord_linked: '✅ Привязан к Discord:',
+    discord_wait: '⏳ Введи в Discord команду:',
+    discord_wait_tail: '(нажми на код, чтобы скопировать). Страница автоматически обновит статус после привязки.',
+    discord_copied: '📋 Скопировано:',
+    discord_copied_tail: '— вставь это в чат Discord-сервера!',
+    discord_done: '🎉 Discord успешно привязан',
+    discord_unlinked_msg: 'Discord отвязан от аккаунта.',
+    fish_pcs: 'шт',
+    fish_kg: 'кг',
+    offline_txt: '⚪ Офлайн',
     sec_danger_d: 'Вы можете навсегда удалить свой аккаунт и все персональные данные (email, прогресс, инвентарь, обращения) согласно правилам GDPR, Google Play и App Store. Это действие необратимо.',
     btn_open_delete: '🗑️ Удалить аккаунт',
     del_modal_t: '🗑️ Подтверждение удаления аккаунта',
@@ -1125,10 +1167,20 @@ function setLang(lang) {
   if (el('delModalDesc')) el('delModalDesc').textContent = t.del_modal_d;
   if (el('delModalLblEmail')) el('delModalLblEmail').textContent = t.del_modal_lbl;
   if (el('btnCancelDelete')) el('btnCancelDelete').textContent = t.btn_cancel;
+  if (el('secDiscordTitle')) el('secDiscordTitle').textContent = t.discord_t;
+  if (el('btnGenDiscordCode')) el('btnGenDiscordCode').textContent = t.discord_get;
+  if (el('btnUnlinkDiscord')) el('btnUnlinkDiscord').textContent = t.discord_unlink;
   if (el('btnConfirmDelete')) el('btnConfirmDelete').textContent = t.btn_confirm_delete;
   if (currentUser) {
     renderRoleUI(currentUser.role || 'player');
     if (cachedMyTickets) renderMyTickets(cachedMyTickets);
+    if (el('statFish')) el('statFish').textContent = `${currentUser.fish || 0} ${t.fish_pcs} (${(currentUser.big_fish || 0).toFixed(1)} ${t.fish_kg})`;
+    if (el('dashOnlineText') && !el('dashOnlineStatus')?.classList.contains('is-online')) {
+      el('dashOnlineText').textContent = t.offline_txt;
+    }
+    if (typeof fetchDiscordStatus === 'function') fetchDiscordStatus();
+  } else if (el('discordStatusText')) {
+    el('discordStatusText').textContent = t.discord_d;
   }
 }
 
@@ -1333,7 +1385,8 @@ async function showDashboard() {
   document.getElementById('dashEmail').textContent = currentUser.email;
   document.getElementById('statGold').textContent = currentUser.gold || 0;
   document.getElementById('statScore').textContent = currentUser.score || 0;
-  document.getElementById('statFish').textContent = `${currentUser.fish || 0} шт (${(currentUser.big_fish || 0).toFixed(1)} кг)`;
+  const t = translations[currentLang] || translations.uk;
+  document.getElementById('statFish').textContent = `${currentUser.fish || 0} ${t.fish_pcs} (${(currentUser.big_fish || 0).toFixed(1)} ${t.fish_kg})`;
   document.getElementById('statHouses').textContent = currentUser.houses || 0;
   renderRoleUI(currentUser.role || 'player');
 
@@ -1370,7 +1423,8 @@ async function fetchProfile() {
       document.getElementById('dashUsername').textContent = p.username;
       document.getElementById('statGold').textContent = p.gold;
       document.getElementById('statScore').textContent = p.score;
-      document.getElementById('statFish').textContent = `${p.fish} шт (${p.big_fish.toFixed(1)} кг)`;
+      const t = translations[currentLang] || translations.uk;
+      document.getElementById('statFish').textContent = `${p.fish} ${t.fish_pcs} (${p.big_fish.toFixed(1)} ${t.fish_kg})`;
       document.getElementById('statHouses').textContent = p.houses;
       renderRoleUI(p.role || 'player');
 
@@ -1588,6 +1642,7 @@ let discordWaitingLink = false;
 
 async function fetchDiscordStatus() {
   if (!sessionToken) return;
+  const t = translations[currentLang] || translations.uk;
   try {
     const res = await fetch(`${API_BASE}/api/account/discord-status`, { headers: authHeaders() });
     const d = await res.json();
@@ -1601,20 +1656,20 @@ async function fetchDiscordStatus() {
       if (st) {
         st.style.color = '#4ade80';
         st.style.fontWeight = '700';
-        st.textContent = `✅ Прив'язано до Discord: ${uname}`;
+        st.textContent = `${t.discord_linked} ${uname}`;
       }
       if (btnGen) btnGen.style.display = 'none';
       if (btnUnlink) btnUnlink.style.display = 'inline-block';
       if (codeBox) codeBox.style.display = 'none';
       if (discordWaitingLink) {
         discordWaitingLink = false;
-        showAlert('discordAlert', `🎉 Discord успішно прив'язано (${uname})! Тепер ти отримуватимеш сповіщення про ринок і авто-ролі.`, false);
+        showAlert('discordAlert', `${t.discord_done} (${uname})!`, false);
       }
     } else {
       if (st) {
         st.style.color = '';
         st.style.fontWeight = '';
-        st.textContent = 'Прив\'яжи Discord, щоб отримувати сповіщення про продажі на ринку та авто-ролі на сервері.';
+        st.textContent = t.discord_d;
       }
       if (btnGen) btnGen.style.display = 'inline-block';
       if (btnUnlink) btnUnlink.style.display = 'none';
@@ -1624,6 +1679,7 @@ async function fetchDiscordStatus() {
 
 async function generateDiscordCode() {
   if (!sessionToken) return;
+  const t = translations[currentLang] || translations.uk;
   try {
     const res = await fetch(`${API_BASE}/api/account/discord-code`, {
       method: 'POST',
@@ -1636,7 +1692,7 @@ async function generateDiscordCode() {
       codeBox.style.display = 'inline-block';
       codeBox.textContent = cmd;
       discordWaitingLink = true;
-      showAlert('discordAlert', `⏳ Введи в Discord команду: ${cmd} (натисни на код, щоб скопіювати). Сторінка автоматично оновить статус після прив'язки.`, false);
+      showAlert('discordAlert', `${t.discord_wait} ${cmd} ${t.discord_wait_tail}`, false);
       if (discordPollTimer) clearInterval(discordPollTimer);
       let ticks = 0;
       discordPollTimer = setInterval(() => {
@@ -1649,17 +1705,19 @@ async function generateDiscordCode() {
 }
 
 function copyDiscordCode() {
+  const t = translations[currentLang] || translations.uk;
   const box = document.getElementById('discordLinkCodeBox');
   const txt = box ? box.textContent.trim() : '';
   if (!txt) return;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(txt).catch(() => {});
   }
-  showAlert('discordAlert', `📋 Скопійовано: ${txt} — встав це в чат Discord-сервера!`, false);
+  showAlert('discordAlert', `${t.discord_copied} ${txt} ${t.discord_copied_tail}`, false);
 }
 
 async function unlinkDiscord() {
   if (!sessionToken) return;
+  const t = translations[currentLang] || translations.uk;
   try {
     if (discordPollTimer) { clearInterval(discordPollTimer); discordPollTimer = null; }
     discordWaitingLink = false;
@@ -1667,7 +1725,7 @@ async function unlinkDiscord() {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
     });
-    showAlert('discordAlert', 'Discord відв\'язано від акаунту.', false);
+    showAlert('discordAlert', t.discord_unlinked_msg, false);
     fetchDiscordStatus();
   } catch (_) {}
 }
