@@ -731,6 +731,9 @@ input:focus, select:focus, textarea:focus {
     <button class="nav-link" data-tab="broadcast" data-min-role="admin">
       <span>📢</span> Оголошення гравцям
     </button>
+    <button class="nav-link" data-tab="events" data-min-role="admin">
+      <span>🎉</span> Світові івенти
+    </button>
     <button class="nav-link" data-tab="logs" data-min-role="admin">
       <span>📜</span> Журнал аудиту
     </button>
@@ -881,7 +884,7 @@ input:focus, select:focus, textarea:focus {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
           <div>
             <div class="panel-title" style="margin-bottom:2px;">🎉 Керування івентами на сервері</div>
-            <div id="activeEventStatus" style="font-size:13px;color:var(--text-muted);">Зараз активного івенту немає</div>
+            <div id="activeEventStatus" class="event-status-text" style="font-size:13px;color:var(--text-muted);">Зараз активного івенту немає</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <label style="font-size:12.5px;color:var(--text-muted);">Тривалість:</label>
@@ -891,7 +894,7 @@ input:focus, select:focus, textarea:focus {
               <option value="15">15 хв</option>
               <option value="30">30 хв</option>
             </select>
-            <button class="btn btn-sm" id="btnStopEvent" style="background:#7f1d1d;color:#fecaca;display:none;" onclick="stopWorldEvent()">⏹️ Зупинити</button>
+            <button class="btn btn-sm btn-stop-event" id="btnStopEvent" style="background:#7f1d1d;color:#fecaca;display:none;" onclick="stopWorldEvent()">⏹️ Зупинити</button>
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1261,6 +1264,51 @@ input:focus, select:focus, textarea:focus {
 
         <div style="display:flex;justify-content:flex-end;gap:10px;">
           <button class="btn btn-primary" id="btnSendFullBroadcast">🚀 Надіслати всім гравцям</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 6.5: WORLD EVENTS -->
+    <div class="tab-content" id="tab-events">
+      <div class="panel" style="background:linear-gradient(135deg, rgba(251, 191, 36, 0.08), rgba(239, 68, 68, 0.06));border-color:rgba(251, 191, 36, 0.25);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+          <div>
+            <div class="panel-title" style="margin-bottom:4px;">🎉 Керування світовими івентами</div>
+            <div class="event-status-text" style="font-size:13.5px;color:var(--text-muted);">Зараз активного івенту немає</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="font-size:13px;color:var(--text-muted);">Тривалість:</label>
+            <select id="eventDurationSelectTab" style="padding:7px 12px;border-radius:8px;">
+              <option value="5">5 хв</option>
+              <option value="10" selected>10 хв</option>
+              <option value="15">15 хв</option>
+              <option value="30">30 хв</option>
+            </select>
+            <button class="btn btn-sm btn-stop-event" style="background:#7f1d1d;color:#fecaca;display:none;" onclick="stopWorldEvent()">⏹️ Зупинити івент</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">
+          <div class="panel" style="margin:0;padding:14px;border-color:rgba(217,119,6,0.35);">
+            <div style="font-weight:700;margin-bottom:6px;">🪙 Золота лихоманка</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Подвоює видобуток ресурсів (×2) та золото за дії на сервері.</div>
+            <button class="btn btn-primary" style="width:100%;background:#d97706;" onclick="startWorldEvent('gold_rush', 'eventDurationSelectTab')">Запустити Золоту лихоманку</button>
+          </div>
+          <div class="panel" style="margin:0;padding:14px;border-color:rgba(2,132,199,0.35);">
+            <div style="font-weight:700;margin-bottom:6px;">🎣 Фестиваль рибалки</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Подвоює швидкість кльову та шанс зловити рідкісну рибу.</div>
+            <button class="btn btn-primary" style="width:100%;background:#0284c7;" onclick="startWorldEvent('fishing_fest', 'eventDurationSelectTab')">Запустити Фестиваль рибалки</button>
+          </div>
+          <div class="panel" style="margin:0;padding:14px;border-color:rgba(185,28,28,0.35);">
+            <div style="font-weight:700;margin-bottom:6px;">🌑 Кривавий місяць</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Подвійна здобич з полювання та посилена активність мобів.</div>
+            <button class="btn btn-primary" style="width:100%;background:#b91c1c;" onclick="startWorldEvent('blood_moon', 'eventDurationSelectTab')">Запустити Кривавий місяць</button>
+          </div>
+          <div class="panel" style="margin:0;padding:14px;border-color:rgba(124,58,237,0.35);">
+            <div style="font-weight:700;margin-bottom:6px;">☄️ Зоряний дощ</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Миттєво відновлює ресурси світу та додає приємні бонуси.</div>
+            <button class="btn btn-primary" style="width:100%;background:#7c3aed;" onclick="startWorldEvent('meteor_shower', 'eventDurationSelectTab')">Запустити Зоряний дощ</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1771,6 +1819,7 @@ function switchTab(tabId) {
     updates: 'Оновлення на сайті',
     accounts: 'Зареєстровані акаунти гравців',
     broadcast: 'Глобальне оголошення гравцям',
+    events: 'Керування світовими івентами',
     logs: 'Журнал аудиту дій',
     settings: 'Налаштування сервера'
   };
@@ -2340,22 +2389,24 @@ document.getElementById('btnSendQuickBroadcast').onclick = async function() {
 async function refreshWorldEvent() {
   try {
     var d = await api('GET', '/api/event');
-    var st = document.getElementById('activeEventStatus');
-    var btn = document.getElementById('btnStopEvent');
+    var statuses = document.querySelectorAll('.event-status-text');
+    var btns = document.querySelectorAll('.btn-stop-event');
     if (d && d.active) {
       var m = Math.floor((d.secs_left || 0) / 60);
       var s = (d.secs_left || 0) % 60;
-      if (st) st.innerHTML = '<span style="color:#fbbf24;font-weight:700">🔥 Активний: ' + d.title + ' (' + m + ':' + String(s).padStart(2, '0') + ')</span>';
-      if (btn) btn.style.display = 'inline-block';
+      statuses.forEach(function(st) {
+        st.innerHTML = '<span style="color:#fbbf24;font-weight:700">🔥 Активний: ' + d.title + ' (' + m + ':' + String(s).padStart(2, '0') + ')</span>';
+      });
+      btns.forEach(function(btn) { btn.style.display = 'inline-block'; });
     } else {
-      if (st) st.textContent = 'Зараз активного івенту немає';
-      if (btn) btn.style.display = 'none';
+      statuses.forEach(function(st) { st.textContent = 'Зараз активного івенту немає'; });
+      btns.forEach(function(btn) { btn.style.display = 'none'; });
     }
   } catch (_) {}
 }
 
-async function startWorldEvent(kind) {
-  var mins = Number(document.getElementById('eventDurationSelect')?.value || 10);
+async function startWorldEvent(kind, selectId) {
+  var mins = Number(document.getElementById(selectId || 'eventDurationSelect')?.value || 10);
   try {
     var res = await api('POST', '/api/admin/event/start', { kind: kind, minutes: mins });
     showToast(res.message || 'Івент запущено!', 'success');
