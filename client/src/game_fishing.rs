@@ -24,7 +24,12 @@ impl Game {
         self.fish.armed = false;
         self.fish.wx = wx;
         self.fish.wy = wy;
-        self.fish.bite = now + 2.5 + rnd() as f64 * 5.5;
+        let fast = self.is_event("fishing_fest", now);
+        self.fish.bite = if fast {
+            now + 1.1 + rnd() as f64 * 2.2
+        } else {
+            now + 2.5 + rnd() as f64 * 5.5
+        };
         self.face_to(wx, wy);
         self.last_hit = now;
         self.play_sfx("splash");
@@ -66,7 +71,8 @@ impl Game {
                     self.fish.p = 30.0;
                     self.fish.tn = 40.0;
                     // Bug #49: + instead of - to boost rare catches at night
-                    let r = rnd() + if self.night() > 0.3 { 0.1 } else { 0.0 };
+                    let fest = if self.is_event("fishing_fest", now) { 0.2 } else { 0.0 };
+                    let r = rnd() + fest + if self.night() > 0.3 { 0.1 } else { 0.0 };
                     self.fish.kind = if r < 0.45 { 0 } else if r < 0.75 { 1 } else if r < 0.93 { 2 } else { 3 };
                     self.say(texts.pull_keep_green, now);
                 } else if now > self.fish.t {

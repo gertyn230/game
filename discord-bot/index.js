@@ -214,6 +214,29 @@ const commands = [
     .addStringOption(opt => opt.setName('code').setDescription('Код промокоду (напр. SUMMER2026)').setRequired(true))
     .addStringOption(opt => opt.setName('reward').setDescription('Нагорода (напр. 100 золота або 50g)').setRequired(true))
     .addIntegerOption(opt => opt.setName('limit').setDescription('Макс. використань (за замовчуванням 50)').setMinValue(1).setMaxValue(10000)),
+  new SlashCommandBuilder()
+    .setName('event')
+    .setDescription('Запустити або зупинити серверний івент у грі (для адміністраторів)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(sub =>
+      sub
+        .setName('start')
+        .setDescription('Запустити івент')
+        .addStringOption(opt =>
+          opt
+            .setName('kind')
+            .setDescription('Тип івенту')
+            .setRequired(true)
+            .addChoices(
+              { name: '🪙 Золота лихоманка (×2 ресурси/золото)', value: 'gold_rush' },
+              { name: '🎣 Фестиваль рибалки (×2 кльов)', value: 'fishing_fest' },
+              { name: '🌑 Кривавий місяць (×2 полювання)', value: 'blood_moon' },
+              { name: '☄️ Зоряний дощ (відновити ресурси)', value: 'meteor_shower' }
+            )
+        )
+        .addIntegerOption(opt => opt.setName('minutes').setDescription('Тривалість у хвилинах (1-120)').setMinValue(1).setMaxValue(120))
+    )
+    .addSubcommand(sub => sub.setName('stop').setDescription('Зупинити активний івент')),
 ].map(c => c.toJSON());
 
 async function updatePresence() {
@@ -285,6 +308,17 @@ async function pollServerEvents() {
         if (user) {
           const itemName = ITEM_NAMES[ev.item] || `Предмет #${ev.item}`;
           await user.send(`🪙 Твій лот на ринку (**${itemName} ×${ev.qty}**) купили за **${ev.gold} золота**!`).catch(() => {});
+        }
+      } else if (ev.type === 'Event') {
+        const targetId = botConfig.chatChannelId || botConfig.reportsChannelId;
+        if (targetId) {
+          const ch = await client.channels.fetch(targetId).catch(() => null);
+          if (ch && ch.isTextBased()) {
+            const msg = ev.active
+              ? `🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`
+              : `⏹️ Івент **${ev.title}** завершено.`;
+            await ch.send(msg).catch(() => {});
+          }
         }
       }
     }
@@ -583,6 +617,19 @@ client.on('interactionCreate', async interaction => {
       const limit_uses = interaction.options.getInteger('limit') || 50;
       await apiPost('/api/admin/promo/create', { code, reward, limit_uses, expires: '' });
       await interaction.editReply(`🎁 Промокод **${code}** створено! Нагорода: **${reward}** (ліміт: ${limit_uses}).`);
+    } else if (commandName === 'event') {
+      if (requireStaffKey(interaction)) return;
+      await interaction.deferReply({ ephemeral: true });
+      const sub = interaction.options.getSubcommand();
+      if (sub === 'start') {
+        const kind = interaction.options.getString('kind', true);
+        const minutes = interaction.options.getInteger('minutes') || 10;
+        const res = await apiPost('/api/admin/event/start', { kind, minutes });
+        await interaction.editReply(`🎉 ${res.message || 'Івент запущено!'}`);
+      } else {
+        await apiPost('/api/admin/event/stop', {});
+        await interaction.editReply('⏹️ Активний івент зупинено.');
+      }
     }
   } catch (err) {
     console.error('❌ Помилка команди:', err);

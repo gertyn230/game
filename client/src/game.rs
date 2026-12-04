@@ -189,6 +189,8 @@ pub struct Game {
     pub surface_pos: (f32, f32),
     /// Черга звукових ефектів, синхронізованих із реальними діями
     pub pending_sounds: Vec<&'static str>,
+    /// Активний серверний івент: (kind, title, ends_at)
+    pub active_event: Option<(String, String, f64)>,
 }
 
 impl Game {
@@ -237,7 +239,12 @@ impl Game {
             in_mine: false,
             surface_pos: (64.5, 64.5),
             pending_sounds: Vec::new(),
+            active_event: None,
         }
+    }
+
+    pub fn is_event(&self, kind: &str, now: f64) -> bool {
+        matches!(&self.active_event, Some((k, _, end)) if k == kind && *end > now)
     }
 
     pub fn play_sfx(&mut self, name: &'static str) {
@@ -618,7 +625,7 @@ impl Game {
             let killed = self.mobs[i].hp <= 0.0;
             if killed {
                 self.mobs[i].dead = now;
-                self.got += 1;
+                self.got += if self.is_event("blood_moon", now) { 2 } else { 1 };
                 self.say(texts.butcher_corpse, now);
                 self.play_sfx("crit");
             } else {
@@ -805,6 +812,9 @@ impl Game {
         };
         if self.in_mine && kind.is_ore() && g == 0 {
             g = 1;
+        }
+        if self.is_event("gold_rush", now) {
+            g *= 2;
         }
         self.inv[item as usize] += g;
         self.got += g;

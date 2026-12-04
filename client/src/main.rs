@@ -400,8 +400,15 @@ async fn main() {
                     }
                     ServerMsg::Dead { idx, left } => g.map.set_dead_cell(idx, now + left as f64),
                     ServerMsg::World { dead } => {
-                        for (idx, left) in dead {
-                            g.map.set_dead_cell(idx, now + left as f64);
+                        if dead.is_empty() {
+                            for n in &mut g.map.nodes {
+                                n.dead_until = 0.0;
+                                n.hp = Map::max_hp(n.kind);
+                            }
+                        } else {
+                            for (idx, left) in dead {
+                                g.map.set_dead_cell(idx, now + left as f64);
+                            }
                         }
                     }
                     ServerMsg::Market { offers } => market = offers,
@@ -451,6 +458,14 @@ async fn main() {
                         g.gold += gold;
                         g.say(&reason, now);
                         audio.play("coin");
+                    }
+                    ServerMsg::WorldEvent { kind, title, secs_left } => {
+                        if kind.is_empty() {
+                            g.active_event = None;
+                        } else {
+                            g.active_event = Some((kind, title, now + secs_left as f64));
+                            audio.play("coin");
+                        }
                     }
                     ServerMsg::AuthSuccess { account } => {
                         let is_first = acc_ui.active.is_none();
@@ -1699,16 +1714,28 @@ async fn main() {
             draw_rectangle(0.0, 0.0, sw, sh, ha(0x060810, 0.32));
             draw_circle(cx, cy, 42.0 * u, ha(0xffb74d, 0.12));
         } else {
+            let blood_moon = g.is_event("blood_moon", now);
             let al = g.night();
-            if al > 0.0 {
+            if blood_moon {
+                draw_rectangle(0.0, 0.0, sw, sh, ha(0x3a0710, 0.42));
+            } else if al > 0.0 {
                 draw_rectangle(0.0, 0.0, sw, sh, ha(0x0a0f28, al.min(0.65)));
-                if al > 0.1 {
-                    for f in &g.fires {
-                        let (fx, fy) = wp(f.0, f.1);
-                        for (r, a) in [(44.0, 0.10), (30.0, 0.12), (16.0, 0.16)] {
-                            draw_circle(fx, fy, r * u, ha(0xffaa46, a));
-                        }
+            }
+            if al > 0.1 || blood_moon {
+                for f in &g.fires {
+                    let (fx, fy) = wp(f.0, f.1);
+                    for (r, a) in [(44.0, 0.10), (30.0, 0.12), (16.0, 0.16)] {
+                        draw_circle(fx, fy, r * u, ha(0xffaa46, a));
                     }
+                }
+            }
+            if g.is_event("meteor_shower", now) {
+                for mi in 0..8 {
+                    let phase = ((now * 0.9 + mi as f64 * 0.37) % 1.0) as f32;
+                    let sx_m = ((mi as f32 * 0.19 + 0.1) * sw + phase * 180.0) % sw;
+                    let sy_m = phase * sh * 0.85;
+                    draw_line(sx_m, sy_m, sx_m - 26.0, sy_m - 18.0, 2.2, ha(0xfef08a, 0.85));
+                    draw_circle(sx_m, sy_m, 3.2, ha(0x38bdf8, 0.9));
                 }
             }
             if g.rain() {
@@ -1731,6 +1758,19 @@ async fn main() {
 
         // ---------- интерфейс ----------
         ui.begin();
+        if let Some((ev_kind, ev_title, ev_end)) = &g.active_event {
+            if *ev_end > now {
+                let left = (*ev_end - now).ceil() as u32;
+                let banner = format!("{}  [{:02}:{:02}]", ev_title, left / 60, left % 60);
+                let bw_ev = text_w(&font, &banner, fs * 0.88) + fs * 1.8;
+                let bx_ev = (sw - bw_ev) / 2.0;
+                let by_ev = fs * 0.55;
+                let col_border = if ev_kind == "blood_moon" { 0xef4444 } else if ev_kind == "fishing_fest" { 0x38bdf8 } else { 0xfbbf24 };
+                draw_rectangle(bx_ev, by_ev, bw_ev, fs * 1.75, ha(0x0b0f17, 0.86));
+                draw_rectangle_lines(bx_ev, by_ev, bw_ev, fs * 1.75, 1.5, hx(col_border));
+                text_c(&font, &banner, sw / 2.0, by_ev + fs * 1.15, fs * 0.88, hx(0xfef08a));
+            }
+        }
         let pad = fs * 0.5;
         // полоски состояния
         let (bw, bh) = (fs * 8.5, fs * 1.25);

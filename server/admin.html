@@ -875,6 +875,32 @@ input:focus, select:focus, textarea:focus {
           <button class="btn btn-primary" id="btnSendQuickBroadcast">Надіслати всім</button>
         </div>
       </div>
+
+      <!-- World Events Control -->
+      <div class="panel" style="background:linear-gradient(135deg, rgba(251, 191, 36, 0.08), rgba(239, 68, 68, 0.06));border-color:rgba(251, 191, 36, 0.25);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <div class="panel-title" style="margin-bottom:2px;">🎉 Керування івентами на сервері</div>
+            <div id="activeEventStatus" style="font-size:13px;color:var(--text-muted);">Зараз активного івенту немає</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="font-size:12.5px;color:var(--text-muted);">Тривалість:</label>
+            <select id="eventDurationSelect" style="padding:6px 10px;border-radius:8px;">
+              <option value="5">5 хв</option>
+              <option value="10" selected>10 хв</option>
+              <option value="15">15 хв</option>
+              <option value="30">30 хв</option>
+            </select>
+            <button class="btn btn-sm" id="btnStopEvent" style="background:#7f1d1d;color:#fecaca;display:none;" onclick="stopWorldEvent()">⏹️ Зупинити</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" style="background:#d97706;" onclick="startWorldEvent('gold_rush')">🪙 Золота лихоманка (×2 ресурси/золото)</button>
+          <button class="btn btn-primary" style="background:#0284c7;" onclick="startWorldEvent('fishing_fest')">🎣 Фестиваль рибалки (×2 кльов)</button>
+          <button class="btn btn-primary" style="background:#b91c1c;" onclick="startWorldEvent('blood_moon')">🌑 Кривавий місяць (×2 полювання)</button>
+          <button class="btn btn-primary" style="background:#7c3aed;" onclick="startWorldEvent('meteor_shower')">☄️ Зоряний дощ (відновити ресурси)</button>
+        </div>
+      </div>
     </div>
 
     <!-- TAB 2: RADAR MAP -->
@@ -882,7 +908,7 @@ input:focus, select:focus, textarea:focus {
       <div class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">🗺️ Жива Радар-Карта Світу (40 × 40)</div>
+            <div class="panel-title">🗺️ Жива Радар-Карта Світу (128 × 128)</div>
             <div class="panel-subtitle">Точне розташування гравців на карті Pixel Village в реальному часі</div>
           </div>
           <div style="display:flex;gap:10px;align-items:center;">
@@ -2310,6 +2336,47 @@ document.getElementById('btnSendQuickBroadcast').onclick = async function() {
     showToast(err.message, 'error');
   }
 };
+
+async function refreshWorldEvent() {
+  try {
+    var d = await api('GET', '/api/event');
+    var st = document.getElementById('activeEventStatus');
+    var btn = document.getElementById('btnStopEvent');
+    if (d && d.active) {
+      var m = Math.floor((d.secs_left || 0) / 60);
+      var s = (d.secs_left || 0) % 60;
+      if (st) st.innerHTML = '<span style="color:#fbbf24;font-weight:700">🔥 Активний: ' + d.title + ' (' + m + ':' + String(s).padStart(2, '0') + ')</span>';
+      if (btn) btn.style.display = 'inline-block';
+    } else {
+      if (st) st.textContent = 'Зараз активного івенту немає';
+      if (btn) btn.style.display = 'none';
+    }
+  } catch (_) {}
+}
+
+async function startWorldEvent(kind) {
+  var mins = Number(document.getElementById('eventDurationSelect')?.value || 10);
+  try {
+    var res = await api('POST', '/api/admin/event/start', { kind: kind, minutes: mins });
+    showToast(res.message || 'Івент запущено!', 'success');
+    refreshWorldEvent();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function stopWorldEvent() {
+  try {
+    await api('POST', '/api/admin/event/stop', {});
+    showToast('Івент зупинено', 'success');
+    refreshWorldEvent();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+setInterval(refreshWorldEvent, 5000);
+refreshWorldEvent();
 
 document.getElementById('btnSendFullBroadcast').onclick = async function() {
   var msg = document.getElementById('fullBroadcastText').value.trim();

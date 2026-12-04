@@ -76,6 +76,7 @@ enum DiscordEvent {
     Ticket { player: String, ticket_type: String, subject: String },
     RecordFish { player: String, weight: f32 },
     SaleDm { discord_id: String, item: u8, qty: u32, gold: u32 },
+    Event { title: String, minutes: u64, active: bool },
 }
 
 #[derive(Default)]
@@ -97,6 +98,7 @@ struct World {
     chat_rate_limit: HashMap<String, (u32, Instant)>, // IP -> (count, first_attempt) for chat
     discord_outbox: std::collections::VecDeque<DiscordEvent>,
     record_big_fish: f32,
+    active_event: Option<(String, String, Instant, u64)>,
 }
 
 fn push_discord_event(w: &mut World, ev: DiscordEvent) {
@@ -402,7 +404,7 @@ async fn main() {
                 if app.tx.receiver_count() == 0 {
                     continue;
                 }
-                let (players, board) = {
+                let (players, board, event_ended) = {
                     let mut w = app.world.lock().await;
                     let players: Vec<PlayerState> = w.players.values().map(|c| c.state.clone()).collect();
                     let board = if tick.is_multiple_of(75) {
@@ -422,11 +424,32 @@ async fn main() {
                     } else {
                         None
                     };
-                    (players, board)
+                    let event_ended = if let Some((_, title, started, dur)) = &w.active_event {
+                        if started.elapsed().as_secs() >= *dur {
+                            let t = title.clone();
+                            w.active_event = None;
+                            Some(t)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    (players, board, event_ended)
                 };
                 let _ = app.tx.send(enc(&ServerMsg::Snapshot { players }));
                 if let Some(b) = board {
                     let _ = app.tx.send(enc(&b));
+                }
+                if let Some(t) = event_ended {
+                    let _ = app.tx.send(enc(&ServerMsg::WorldEvent {
+                        kind: String::new(),
+                        title: String::new(),
+                        secs_left: 0,
+                    }));
+                    let _ = app.tx.send(enc(&ServerMsg::Err {
+                        text: format!("⏰ Івент «{}» завершився!", t),
+                    }));
                 }
             }
         });
@@ -480,6 +503,9 @@ async fn main() {
         .route("/api/ticket/create", post(api_create_ticket))
         .route("/api/admin/config", get(api_get_config))
         .route("/api/admin/config/set", post(api_set_config))
+        .route("/api/event", get(api_get_event))
+        .route("/api/admin/event/start", post(api_admin_event_start))
+        .route("/api/admin/event/stop", post(api_admin_event_stop))
         .route("/api/version", get(api_version))
         .route("/api/leaderboard", get(api_leaderboard))
         .route("/api/player/:username", get(api_public_player))
@@ -1039,7 +1065,22 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
                 (e < RESPAWN_SECS).then_some((*i, RESPAWN_SECS - e))
             })
             .collect();
-        (id, vec![enc(&ServerMsg::Welcome { id, version: env!("CARGO_PKG_VERSION").to_string() }), enc(&ServerMsg::World { dead }), enc(&ServerMsg::Market { offers: w.offers.clone() })])
+        let mut pack = vec![
+            enc(&ServerMsg::Welcome { id, version: env!("CARGO_PKG_VERSION").to_string() }),
+            enc(&ServerMsg::World { dead }),
+            enc(&ServerMsg::Market { offers: w.offers.clone() }),
+        ];
+        if let Some((kind, title, started, dur)) = &w.active_event {
+            let elapsed = started.elapsed().as_secs();
+            if elapsed < *dur {
+                pack.push(enc(&ServerMsg::WorldEvent {
+                    kind: kind.clone(),
+                    title: title.clone(),
+                    secs_left: (*dur - elapsed) as u32,
+                }));
+            }
+        }
+        (id, pack)
     };
 
     let mut ok = true;
@@ -1741,8 +1782,16 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 }
                 return;
             };
+            let is_gold_rush = w.active_event.as_ref().map(|e| e.0 == "gold_rush").unwrap_or(false);
             drop(w);
-            if let Ok(Some((state, gold))) = db::claim_daily_reward(&app.db, &email).await {
+            if let Ok(Some((state, base_gold))) = db::claim_daily_reward(&app.db, &email).await {
+                let gold = if is_gold_rush {
+                    let _ = db::credit_offline_sale_gold(&app.db, &email, base_gold).await;
+                    let _ = db::claim_pending_gold(&app.db, &email).await;
+                    base_gold * 2
+                } else {
+                    base_gold
+                };
                 let w = app.world.lock().await;
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::DailyState { state: state.clone() });
@@ -1770,8 +1819,16 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
                 return;
             };
+            let is_gold_rush = w.active_event.as_ref().map(|e| e.0 == "gold_rush").unwrap_or(false);
             drop(w);
-            if let Ok(Some((state, gold))) = db::claim_quest_reward(&app.db, &email, idx).await {
+            if let Ok(Some((state, base_gold))) = db::claim_quest_reward(&app.db, &email, idx).await {
+                let gold = if is_gold_rush {
+                    let _ = db::credit_offline_sale_gold(&app.db, &email, base_gold).await;
+                    let _ = db::claim_pending_gold(&app.db, &email).await;
+                    base_gold * 2
+                } else {
+                    base_gold
+                };
                 let w = app.world.lock().await;
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::DailyState { state });
@@ -3046,4 +3103,125 @@ async fn api_bot_player_roles(State(app): State<App>, headers: HeaderMap) -> Res
         Ok(players) => Json(serde_json::json!({ "success": true, "players": players })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "success": false }))).into_response(),
     }
+}
+
+async fn api_get_event(State(app): State<App>) -> Response {
+    let mut w = app.world.lock().await;
+    if let Some((kind, title, started, dur)) = &w.active_event {
+        let elapsed = started.elapsed().as_secs();
+        if elapsed < *dur {
+            return Json(serde_json::json!({
+                "active": true,
+                "kind": kind,
+                "title": title,
+                "secs_left": *dur - elapsed,
+            })).into_response();
+        }
+        w.active_event = None;
+    }
+    Json(serde_json::json!({ "active": false, "kind": "", "title": "", "secs_left": 0 })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct EventStartReq {
+    kind: String,
+    minutes: Option<u64>,
+}
+
+fn event_title_for_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "gold_rush" => Some("🪙 Золота лихоманка (×2 ресурси і золото)"),
+        "fishing_fest" => Some("🎣 Фестиваль рибалки (×2 кльов)"),
+        "blood_moon" => Some("🌑 Кривавий місяць (×2 очки полювання)"),
+        "meteor_shower" => Some("☄️ Зоряний дощ (оновлення всіх ресурсів)"),
+        _ => None,
+    }
+}
+
+async fn api_admin_event_start(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(req): Json<EventStartReq>,
+) -> Response {
+    let client_ip = get_client_ip(&headers);
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
+
+    let kind = req.kind.trim().to_lowercase();
+    let Some(title) = event_title_for_kind(&kind) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "success": false, "error": "Невідомий тип івенту" }))).into_response();
+    };
+    let mins = req.minutes.unwrap_or(10).clamp(1, 120);
+    let dur_secs = mins * 60;
+
+    {
+        let mut w = app.world.lock().await;
+        w.active_event = Some((kind.clone(), title.to_string(), Instant::now(), dur_secs));
+        if kind == "meteor_shower" {
+            w.dead.clear();
+        }
+        push_discord_event(&mut w, DiscordEvent::Event {
+            title: title.to_string(),
+            minutes: mins,
+            active: true,
+        });
+    }
+
+    if kind == "meteor_shower" {
+        let _ = app.tx.send(enc(&ServerMsg::World { dead: vec![] }));
+    }
+    let _ = app.tx.send(enc(&ServerMsg::WorldEvent {
+        kind: kind.clone(),
+        title: title.to_string(),
+        secs_left: dur_secs as u32,
+    }));
+    let _ = app.tx.send(enc(&ServerMsg::Err {
+        text: format!("🎉 ІВЕНТ РОЗПОЧАВСЯ ({} хв): {}!", mins, title),
+    }));
+    let _ = db::add_log(&app.db, &staff.actor_name, &format!("Запущено івент {} на {} хв", kind, mins)).await;
+
+    Json(serde_json::json!({
+        "success": true,
+        "kind": kind,
+        "title": title,
+        "secs_left": dur_secs,
+        "message": format!("Івент «{}» запущено на {} хв", title, mins)
+    })).into_response()
+}
+
+async fn api_admin_event_stop(State(app): State<App>, headers: HeaderMap) -> Response {
+    let client_ip = get_client_ip(&headers);
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
+
+    let stopped = {
+        let mut w = app.world.lock().await;
+        let prev = w.active_event.take().map(|e| e.1);
+        if let Some(ref t) = prev {
+            push_discord_event(&mut w, DiscordEvent::Event {
+                title: t.clone(),
+                minutes: 0,
+                active: false,
+            });
+        }
+        prev
+    };
+
+    let _ = app.tx.send(enc(&ServerMsg::WorldEvent {
+        kind: String::new(),
+        title: String::new(),
+        secs_left: 0,
+    }));
+    if let Some(t) = stopped {
+        let _ = app.tx.send(enc(&ServerMsg::Err {
+            text: format!("⏹️ Адміністратор завершив івент «{}»", t),
+        }));
+        let _ = db::add_log(&app.db, &staff.actor_name, &format!("Зупинено івент {}", t)).await;
+    }
+
+    Json(serde_json::json!({ "success": true, "message": "Івент зупинено" })).into_response()
 }

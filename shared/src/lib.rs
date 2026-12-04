@@ -235,5 +235,6 @@ pub enum ServerMsg {
     Whisper { from: String, to: String, text: String },
     DailyState { state: DailyState },
     RewardGold { gold: u32, reason: String },
+    WorldEvent { kind: String, title: String, secs_left: u32 },
     Err { text: String },
 }
