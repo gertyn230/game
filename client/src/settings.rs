@@ -375,7 +375,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            language: Language::Ukrainian,
+            language: Language::English,
             music_volume: 0.8,
             sound_volume: 1.0,
             music_enabled: true,

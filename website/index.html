@@ -496,8 +496,8 @@ a.btn.g:hover {
 </ul>
 <div class="nav-right">
 <div class="lang">
-<button onclick="setLang('uk')" class="active" data-lang="uk">🇺🇦 UA</button>
-<button onclick="setLang('en')" data-lang="en">🇬🇧 EN</button>
+<button onclick="setLang('uk')" data-lang="uk">🇺🇦 UA</button>
+<button onclick="setLang('en')" class="active" data-lang="en">🇬🇧 EN</button>
 <button onclick="setLang('ru')" data-lang="ru">🇷🇺 RU</button>
 </div>
 <a class="btn-nav-acc" href="/cabinet">👤 Кабінет</a>
@@ -1268,10 +1268,9 @@ function setLang(lang) {
   if (typeof renderMarket === 'function') renderMarket();
 }
 
-// Автовизначення мови або завантаження збереженої
+// Default language is English unless user explicitly chose another
 const savedLang = localStorage.getItem('lang');
-const browserLang = navigator.language.split('-')[0];
-const defaultLang = savedLang || (['uk', 'ru'].includes(browserLang) ? browserLang : 'uk');
+const defaultLang = savedLang || 'en';
 
 
 // ================= API & LIVE INTEGRATION =================
@@ -1401,8 +1400,8 @@ function escLb(s) {
   return String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
 }
 function renderLb() {
-  const lang = localStorage.getItem('lang') || 'uk';
-  const l = lbLabels[lang] || lbLabels.uk;
+  const lang = localStorage.getItem('lang') || 'en';
+  const l = lbLabels[lang] || lbLabels.en;
   if ($('#lbTitle')) $('#lbTitle').textContent = l.h2;
   if ($('#lbLead')) $('#lbLead').textContent = l.lead;
   if ($('#lbColRank')) $('#lbColRank').textContent = l.rank;
@@ -1463,9 +1462,9 @@ const mktLabels = {
 };
 let mktData = [];
 function renderMarket() {
-  const lang = localStorage.getItem('lang') || 'uk';
-  const l = mktLabels[lang] || mktLabels.uk;
-  const names = mktItemNames[lang] || mktItemNames.uk;
+  const lang = localStorage.getItem('lang') || 'en';
+  const l = mktLabels[lang] || mktLabels.en;
+  const names = mktItemNames[lang] || mktItemNames.en;
   if ($('#mktTitle')) $('#mktTitle').textContent = l.h2;
   if ($('#mktLead')) $('#mktLead').textContent = l.lead;
   if ($('#mktColItem')) $('#mktColItem').textContent = l.item;
@@ -1509,12 +1508,12 @@ async function openPlayerProfile(username) {
       return;
     }
     const p = d.player;
-    const lang = localStorage.getItem('lang') || 'uk';
+    const lang = localStorage.getItem('lang') || 'en';
     const pl = {
       uk: { on:'● Онлайн', off:'○ Офлайн', role:'Роль', score:'⭐ Очки', gold:'🪙 Золото', fish:'🐟 Рекорд риби', houses:'🏠 Будинки', kg:'кг', linked:'підключено' },
       en: { on:'● Online', off:'○ Offline', role:'Role', score:'⭐ Score', gold:'🪙 Gold', fish:'🐟 Best Fish', houses:'🏠 Houses', kg:'kg', linked:'linked' },
       ru: { on:'● Онлайн', off:'○ Офлайн', role:'Роль', score:'⭐ Очки', gold:'🪙 Золото', fish:'🐟 Рекорд рыбы', houses:'🏠 Дома', kg:'кг', linked:'привязан' },
-    }[lang] || { on:'● Онлайн', off:'○ Офлайн', role:'Роль', score:'⭐ Очки', gold:'🪙 Золото', fish:'🐟 Рекорд риби', houses:'🏠 Будинки', kg:'кг', linked:'підключено' };
+    }[lang] || { on:'● Online', off:'○ Offline', role:'Role', score:'⭐ Score', gold:'🪙 Gold', fish:'🐟 Best Fish', houses:'🏠 Houses', kg:'kg', linked:'linked' };
     const badge = d.online ? `<span style="color:#4ade80;font-size:13px">${pl.on}</span>` : `<span style="color:#94a3b8;font-size:13px">${pl.off}</span>`;
     const dc = p.discord_linked ? `<div style="margin-top:8px;color:#a5b4fc;font-size:13px">💬 Discord: ${escLb(p.discord_username || pl.linked)}</div>` : '';
     body.innerHTML = `

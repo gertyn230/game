@@ -1797,7 +1797,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                     reply(c, &ServerMsg::DailyState { state: state.clone() });
                     reply(c, &ServerMsg::RewardGold {
                         gold,
-                        reason: format!("🎁 Щоденний бонус (День {}): +{} золота!", state.streak, gold),
+                        reason: format!("🎁 Daily Bonus (Day {}): +{} gold!", state.streak, gold),
                     });
                 }
             }
@@ -1834,7 +1834,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                     reply(c, &ServerMsg::DailyState { state });
                     reply(c, &ServerMsg::RewardGold {
                         gold,
-                        reason: format!("✅ Завдання виконано: +{} золота!", gold),
+                        reason: format!("✅ Quest Completed: +{} gold!", gold),
                     });
                 }
             }
@@ -3130,10 +3130,10 @@ struct EventStartReq {
 
 fn event_title_for_kind(kind: &str) -> Option<&'static str> {
     match kind {
-        "gold_rush" => Some("🪙 Золота лихоманка (×2 ресурси і золото)"),
-        "fishing_fest" => Some("🎣 Фестиваль рибалки (×2 кльов)"),
-        "blood_moon" => Some("🌑 Кривавий місяць (×2 очки полювання)"),
-        "meteor_shower" => Some("☄️ Зоряний дощ (оновлення всіх ресурсів)"),
+        "gold_rush" => Some("🪙 Gold Rush (×2 resources & gold)"),
+        "fishing_fest" => Some("🎣 Fishing Festival (×2 bite rate)"),
+        "blood_moon" => Some("🌑 Blood Moon (×2 hunting score)"),
+        "meteor_shower" => Some("☄️ Meteor Shower (all resources restored)"),
         _ => None,
     }
 }

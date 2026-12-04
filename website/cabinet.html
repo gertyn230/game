@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Особистий кабінет гравця — Pixel Village</title>
+<title>Player Cabinet — Pixel Village</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👤</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@500;700&display=swap" rel="stylesheet">
 <!-- Firebase App and Auth SDK -->
@@ -582,8 +582,8 @@ footer {
     <li><a href="/#download" class="btn-nav-dl" id="navDownload">Завантажити</a></li>
   </ul>
   <div class="lang">
-    <button onclick="setLang('uk')" class="active" data-lang="uk">🇺🇦 UA</button>
-    <button onclick="setLang('en')" data-lang="en">🇬🇧 EN</button>
+    <button onclick="setLang('uk')" data-lang="uk">🇺🇦 UA</button>
+    <button onclick="setLang('en')" class="active" data-lang="en">🇬🇧 EN</button>
     <button onclick="setLang('ru')" data-lang="ru">🇷🇺 RU</button>
   </div>
 </header>
@@ -1089,7 +1089,7 @@ const translations = {
   }
 };
 
-let currentLang = 'uk';
+let currentLang = 'en';
 
 function setLang(lang) {
   currentLang = lang;
@@ -1764,8 +1764,7 @@ async function confirmDeleteAccount() {
 // Auto-restore session and handle Google Redirect Result
 window.addEventListener('DOMContentLoaded', async () => {
   const savedLang = localStorage.getItem('lang');
-  const browserLang = navigator.language.split('-')[0];
-  const defaultLang = savedLang || (['uk', 'ru'].includes(browserLang) ? browserLang : 'uk');
+  const defaultLang = savedLang || 'en';
   setLang(defaultLang);
 
   const saved = localStorage.getItem('pv_account');

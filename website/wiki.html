@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -237,8 +237,8 @@ footer {
     <li><a href="/#download" class="btn-nav-dl" id="navDownload">Завантажити</a></li>
   </ul>
   <div class="lang">
-    <button onclick="setLang('uk')" class="active" data-lang="uk">🇺🇦 UA</button>
-    <button onclick="setLang('en')" data-lang="en">🇬🇧 EN</button>
+    <button onclick="setLang('uk')" data-lang="uk">🇺🇦 UA</button>
+    <button onclick="setLang('en')" class="active" data-lang="en">🇬🇧 EN</button>
     <button onclick="setLang('ru')" data-lang="ru">🇷🇺 RU</button>
   </div>
 </header>
@@ -543,8 +543,7 @@ function setLang(lang) {
 }
 
 const savedLang = localStorage.getItem('lang');
-const browserLang = navigator.language.split('-')[0];
-const defaultLang = savedLang || (['uk', 'ru'].includes(browserLang) ? browserLang : 'uk');
+const defaultLang = savedLang || 'en';
 setLang(defaultLang);
 </script>
 
