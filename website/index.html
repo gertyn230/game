@@ -480,6 +480,148 @@ a.btn.g:hover {
   box-shadow: 0 4px 16px rgba(79, 174, 90, 0.4) !important;
 }
 
+/* ==================== MOBILE ADAPTATION ==================== */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 1060px) {
+  .nav-center {
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+  }
+}
+@media (max-width: 640px) {
+  .nav {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .logo {
+    font-size: 16px !important;
+    gap: 8px !important;
+  }
+  .nav-right {
+    gap: 6px;
+  }
+  .btn-nav-dl {
+    display: none;
+  }
+  .btn-nav-acc {
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+  #mb {
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+  .hero {
+    padding: 96px 16px 44px;
+  }
+  h1 {
+    font-size: clamp(34px, 10.5vw, 54px);
+  }
+  .sub {
+    font-size: 16px;
+    margin: 16px 0 22px;
+  }
+  .acts {
+    flex-direction: column;
+    width: 100%;
+    gap: 10px;
+  }
+  .acts .btn {
+    width: 100% !important;
+    height: 46px !important;
+    font-size: 15px !important;
+  }
+  .srv-badge {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 16px;
+    max-width: 100%;
+  }
+  .sheet {
+    border-radius: 24px 24px 0 0;
+    padding: 44px 16px;
+  }
+  h2 {
+    font-size: clamp(26px, 7.5vw, 40px);
+  }
+  .lead {
+    font-size: 16px;
+  }
+  dl > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 12px 0;
+  }
+  .t {
+    padding: 20px;
+    border-radius: 20px !important;
+  }
+  .t h3 {
+    font-size: 22px;
+  }
+  .gal {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .gal figure:nth-child(1) {
+    grid-column: auto;
+  }
+  .tab {
+    font-size: 20px;
+    padding: 8px 0 8px 14px;
+  }
+  .lb-tab {
+    height: 40px !important;
+    padding: 0 14px !important;
+    font-size: 13.5px !important;
+  }
+  #leaderboard table th,
+  #leaderboard table td,
+  #market table th,
+  #market table td {
+    padding: 9px 10px !important;
+    font-size: 13.5px;
+  }
+  .dl {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 18px 0;
+  }
+  .dl h3 {
+    font-size: 22px;
+  }
+  .dl .btn {
+    width: 100% !important;
+    height: 44px !important;
+  }
+  .soc a {
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: clamp(24px, 7vw, 34px);
+    padding: 14px 0;
+  }
+  .promo-box, .support-box {
+    padding: 18px 14px;
+    border-radius: 18px;
+  }
+  .toast-float {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    text-align: center;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -624,7 +766,7 @@ a.btn.g:hover {
   <button class="btn g lb-tab" data-cat="big_fish" onclick="showLbCat('big_fish')">🐟 Рибалка</button>
   <button class="btn g lb-tab" data-cat="houses" onclick="showLbCat('houses')">🏠 Будинки</button>
 </div>
-<div id="lbWrap" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden">
+<div id="lbWrap" class="table-scroll" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px">
   <table style="width:100%;border-collapse:collapse;text-align:left">
     <thead>
       <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
@@ -643,7 +785,7 @@ a.btn.g:hover {
 <section class="sheet" id="market"><div class="in">
 <h2 id="mktTitle">🏪 Живий ринок</h2>
 <p class="lead" id="mktLead">Актуальні товари та ціни від гравців сервера у реальному часі.</p>
-<div style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;margin-top:20px">
+<div class="table-scroll" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;margin-top:20px">
   <table style="width:100%;border-collapse:collapse;text-align:left">
     <thead>
       <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
