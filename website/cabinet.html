@@ -1280,12 +1280,14 @@ function hideAlert(id) {
 // Google Sign-In with safe fallback and redirect support
 async function handleGoogleSignIn() {
   hideAlert('authAlert');
+  const btn = document.getElementById('btnGoogleAuth');
 
   if (!auth) {
     showAlert('authAlert', 'Помилка підключення сервісу Google. Спробуйте оновити сторінку або скористайтеся входом через Email нижче.');
     return;
   }
 
+  if (btn) btn.disabled = true;
   try {
     const result = await auth.signInWithPopup(googleProvider);
     await processGoogleUser(result.user);
@@ -1298,6 +1300,8 @@ async function handleGoogleSignIn() {
       console.error("Redirect sign-in error:", redirectErr);
       showAlert('authAlert', 'Помилка входу через Google: ' + (redirectErr.message || err.message));
     }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

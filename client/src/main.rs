@@ -149,6 +149,67 @@ fn cost_text(r: &Recipe, texts: &Texts) -> String {
     r.cost.iter().map(|(it, n)| format!("{} ×{}", texts.item_names[*it as usize], n)).collect::<Vec<_>>().join(", ")
 }
 
+/// Відкрити URL у системному браузері (Windows, macOS, Linux, Android)
+fn open_url(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(target_os = "android")]
+    {
+        unsafe {
+            let env = macroquad::miniquad::native::android::attach_jni_env();
+            let activity = macroquad::miniquad::native::android::ACTIVITY;
+            if !env.is_null() && !activity.is_null() {
+                if let Ok(c_url) = std::ffi::CString::new(url) {
+                    let jurl = (**env).NewStringUTF.unwrap()(env, c_url.as_ptr());
+                    let uri_cls = (**env).FindClass.unwrap()(env, b"android/net/Uri\0".as_ptr() as _);
+                    let parse_mid = (**env).GetStaticMethodID.unwrap()(
+                        env,
+                        uri_cls,
+                        b"parse\0".as_ptr() as _,
+                        b"(Ljava/lang/String;)Landroid/net/Uri;\0".as_ptr() as _,
+                    );
+                    let uri_obj = (**env).CallStaticObjectMethod.unwrap()(env, uri_cls, parse_mid, jurl);
+                    let action_str = (**env).NewStringUTF.unwrap()(env, b"android.intent.action.VIEW\0".as_ptr() as _);
+                    let intent = macroquad::miniquad::native::android::ndk_utils::new_object!(
+                        env,
+                        "android/content/Intent",
+                        "(Ljava/lang/String;Landroid/net/Uri;)V",
+                        action_str,
+                        uri_obj
+                    );
+                    macroquad::miniquad::native::android::ndk_utils::call_void_method!(
+                        env,
+                        activity,
+                        "startActivity",
+                        "(Landroid/content/Intent;)V",
+                        intent
+                    );
+                    if (**env).ExceptionCheck.unwrap()(env) != 0 {
+                        (**env).ExceptionClear.unwrap()(env);
+                    }
+                    (**env).DeleteLocalRef.unwrap()(env, intent);
+                    (**env).DeleteLocalRef.unwrap()(env, action_str);
+                    (**env).DeleteLocalRef.unwrap()(env, uri_obj);
+                    (**env).DeleteLocalRef.unwrap()(env, uri_cls);
+                    (**env).DeleteLocalRef.unwrap()(env, jurl);
+                }
+            }
+        }
+    }
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     // Видалити старі backup файли з попередніх оновлень
@@ -555,18 +616,7 @@ async fn main() {
                         acc_ui.status = Some(texts.not_logged_in.to_string());
                     }
                     MenuAction::OpenWebsite => {
-                        #[cfg(target_os = "windows")]
-                        {
-                            let _ = std::process::Command::new("rundll32")
-                                .args(["url.dll,FileProtocolHandler", "https://pixel-village.online"])
-                                .spawn();
-                        }
-                        #[cfg(not(target_os = "windows"))]
-                        {
-                            let _ = std::process::Command::new("xdg-open")
-                                .arg("https://pixel-village.online")
-                                .spawn();
-                        }
+                        open_url("https://pixel-village.online");
                     }
                     MenuAction::Quit => {
                         if acc_ui.active.is_some() {
@@ -1218,18 +1268,7 @@ async fn main() {
                     acc_ui.status = None;
                 }
                 Cmd::AccountGoogleLogin => {
-                    #[cfg(target_os = "windows")]
-                    {
-                        let _ = std::process::Command::new("rundll32")
-                            .args(["url.dll,FileProtocolHandler", "https://pixel-village.online/cabinet"])
-                            .spawn();
-                    }
-                    #[cfg(not(target_os = "windows"))]
-                    {
-                        let _ = std::process::Command::new("xdg-open")
-                            .arg("https://pixel-village.online/cabinet")
-                            .spawn();
-                    }
+                    open_url("https://pixel-village.online/cabinet");
                     acc_ui.mode = 3;
                     acc_ui.active_field = 4;
                     acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
@@ -2170,18 +2209,7 @@ fn handle_account_cmd(c: Cmd, acc_ui: &mut AccountUiState, net: &Net, g: &mut Ga
             None
         }
         Cmd::AccountGoogleLogin => {
-            #[cfg(target_os = "windows")]
-            {
-                let _ = std::process::Command::new("rundll32")
-                    .args(["url.dll,FileProtocolHandler", "https://pixel-village.online/cabinet"])
-                    .spawn();
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = std::process::Command::new("xdg-open")
-                    .arg("https://pixel-village.online/cabinet")
-                    .spawn();
-            }
+            open_url("https://pixel-village.online/cabinet");
             acc_ui.mode = 3;
             acc_ui.active_field = 4;
             acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
