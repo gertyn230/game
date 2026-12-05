@@ -2607,6 +2607,10 @@ fn draw_menu(
         Language::Spanish => "Cuenta",
         Language::French => "Compte",
         Language::Portuguese => "Conta",
+        Language::Italian => "Account",
+        Language::Turkish => "Hesap",
+        Language::Dutch => "Account",
+        Language::Czech => "Účet",
         Language::Russian => "Аккаунт",
     };
     let tabs = [texts.inventory, texts.craft, texts.market, texts.leaderboard, texts.settings, account_label];
@@ -2972,6 +2976,10 @@ fn draw_menu(
                 Language::Spanish => "Jugadores en línea (Reportar)",
                 Language::French => "Joueurs en ligne (Signaler)",
                 Language::Portuguese => "Jogadores online (Denunciar)",
+                Language::Italian => "Giocatori online (Segnala)",
+                Language::Turkish => "Çevrimiçi Oyuncular (Şikayet)",
+                Language::Dutch => "Spelers online (Melden)",
+                Language::Czech => "Hráči online (Nahlásit)",
                 Language::Russian => "Игроки онлайн (Жалоба)",
             };
             text(font, online_title, right_x + pad, ry, fs * 1.05, hx(0xf59e0b));
@@ -2986,6 +2994,10 @@ fn draw_menu(
                     Language::Spanish => format!("Reportar a: {}", target_name),
                     Language::French => format!("Signaler : {}", target_name),
                     Language::Portuguese => format!("Denunciar: {}", target_name),
+                    Language::Italian => format!("Segnala: {}", target_name),
+                    Language::Turkish => format!("Şikayet et: {}", target_name),
+                    Language::Dutch => format!("Meld speler: {}", target_name),
+                    Language::Czech => format!("Nahlásit hráče: {}", target_name),
                     Language::Russian => format!("Жалоба на: {}", target_name),
                 };
                 text(font, &prompt, right_x + pad, ry, fs * 0.95, WHITE);
@@ -3032,6 +3044,30 @@ fn draw_menu(
                         "3. Griefing / Bloqueio",
                         "4. Outra violação",
                     ],
+                    Language::Italian => [
+                        "1. Cheats / Exploit",
+                        "2. Spam / Molestie",
+                        "3. Griefing / Blocco",
+                        "4. Altra violazione",
+                    ],
+                    Language::Turkish => [
+                        "1. Hile / İstismar",
+                        "2. Spam / Hakaret",
+                        "3. Griefing / Engelleme",
+                        "4. Diğer ihlal",
+                    ],
+                    Language::Dutch => [
+                        "1. Cheats / Exploits",
+                        "2. Spam / Pesterij",
+                        "3. Griefing / Blokkeren",
+                        "4. Overige overtreding",
+                    ],
+                    Language::Czech => [
+                        "1. Cheaty / Zneužití",
+                        "2. Spam / Obtěžování",
+                        "3. Griefing / Blokování",
+                        "4. Jiné porušení",
+                    ],
                     Language::Russian => [
                         "1. Читы / Нарушение правил",
                         "2. Спам / Оскорбления",
@@ -3072,6 +3108,10 @@ fn draw_menu(
                     Language::Spanish => "No hay otros jugadores en línea",
                     Language::French => "Aucun autre joueur en ligne",
                     Language::Portuguese => "Nenhum outro jogador online",
+                    Language::Italian => "Nessun altro giocatore online",
+                    Language::Turkish => "Çevrimiçi başka oyuncu yok",
+                    Language::Dutch => "Geen andere spelers online",
+                    Language::Czech => "Žádní další hráči online",
                     Language::Russian => "Других игроков сейчас нет",
                 };
                 text(font, empty_lbl, right_x + pad, ry, fs * 0.9, ha(0xffffff, 0.55));
@@ -3086,6 +3126,10 @@ fn draw_menu(
                     Language::Spanish => "⚠ Reportar",
                     Language::French => "⚠ Signaler",
                     Language::Portuguese => "⚠ Denunciar",
+                    Language::Italian => "⚠ Segnala",
+                    Language::Turkish => "⚠ Şikayet",
+                    Language::Dutch => "⚠ Melden",
+                    Language::Czech => "⚠ Nahlásit",
                     Language::Russian => "⚠ Жалоба",
                 };
                 for peer in sorted_peers.into_iter().take(10) {

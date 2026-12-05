@@ -235,15 +235,15 @@ impl SettingsMenu {
 
     /// Вкладка "Загальні" (Мова + Сервер)
     fn draw_modern_general(&mut self, font: &Font, texts: &Texts, settings: &mut Settings, rect: Rect, fs: f32) {
-        // Секція вибору мови (зручна сітка 4×2 для 8 мов)
+        // Секція вибору мови (зручна сітка 4×3 для 12 мов)
         text(font, texts.language, rect.x, rect.y + fs * 0.9, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
 
         let cols = 4;
         let gap_x = 8.0;
-        let gap_y = 8.0;
+        let gap_y = 6.0;
         let lang_btn_w = (rect.w - gap_x * (cols as f32 - 1.0)) / cols as f32;
-        let lang_btn_h = fs * 2.4;
-        let lang_y = rect.y + fs * 1.5;
+        let lang_btn_h = fs * 1.95;
+        let lang_y = rect.y + fs * 1.4;
 
         for (i, lang) in Language::ALL.iter().enumerate() {
             let col = i % cols;
@@ -291,7 +291,7 @@ impl SettingsMenu {
         }
 
         // Секція мобільного інтерфейсу (для сенсорних екранів або тестування)
-        let mob_section_y = lang_y + 2.0 * lang_btn_h + gap_y + fs * 1.1;
+        let mob_section_y = lang_y + 3.0 * lang_btn_h + 2.0 * gap_y + fs * 0.85;
         let mob_card_w = rect.w;
         let mob_card_h = fs * 3.8;
         let mob_bg = Color::from_rgba(15, 23, 42, 180);

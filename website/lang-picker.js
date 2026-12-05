@@ -7,6 +7,10 @@
     { code: 'es', flag: '🇪🇸', short: 'ES', name: 'Español' },
     { code: 'fr', flag: '🇫🇷', short: 'FR', name: 'Français' },
     { code: 'pt', flag: '🇵🇹', short: 'PT', name: 'Português' },
+    { code: 'it', flag: '🇮🇹', short: 'IT', name: 'Italiano' },
+    { code: 'tr', flag: '🇹🇷', short: 'TR', name: 'Türkçe' },
+    { code: 'nl', flag: '🇳🇱', short: 'NL', name: 'Nederlands' },
+    { code: 'cs', flag: '🇨🇿', short: 'CS', name: 'Čeština' },
     { code: 'ru', flag: '🇷🇺', short: 'RU', name: 'Русский' }
   ];
 
@@ -17,7 +21,7 @@
     '.pv-lang-btn:hover{background:rgba(128,128,128,.22);border-color:rgba(128,128,128,.45)}',
     '.pv-lang-btn .pv-caret{font-size:10px;opacity:.75;transition:transform .15s}',
     '.pv-lang-dd.open .pv-lang-btn .pv-caret{transform:rotate(180deg)}',
-    '.pv-lang-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:170px;padding:6px;border-radius:12px;background:#13231b;color:#e9f2ec;border:1px solid rgba(255,255,255,.15);box-shadow:0 12px 30px rgba(0,0,0,.35);display:none;flex-direction:column;gap:2px;z-index:999}',
+    '.pv-lang-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:175px;max-height:320px;overflow-y:auto;padding:6px;border-radius:12px;background:#13231b;color:#e9f2ec;border:1px solid rgba(255,255,255,.15);box-shadow:0 12px 30px rgba(0,0,0,.35);display:none;flex-direction:column;gap:2px;z-index:999}',
     '.pv-lang-dd.open .pv-lang-menu{display:flex}',
     '.pv-lang-opt{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:#e9f2ec;font-size:13px;font-weight:600;text-align:left;cursor:pointer;transition:background .12s}',
     '.pv-lang-opt:hover{background:rgba(255,255,255,.1)}',

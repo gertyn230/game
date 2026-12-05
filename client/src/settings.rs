@@ -11,11 +11,15 @@ pub enum Language {
     Spanish,
     French,
     Portuguese,
+    Italian,
+    Turkish,
+    Dutch,
+    Czech,
     Russian,
 }
 
 impl Language {
-    pub const ALL: [Language; 8] = [
+    pub const ALL: [Language; 12] = [
         Language::English,
         Language::Ukrainian,
         Language::Polish,
@@ -23,6 +27,10 @@ impl Language {
         Language::Spanish,
         Language::French,
         Language::Portuguese,
+        Language::Italian,
+        Language::Turkish,
+        Language::Dutch,
+        Language::Czech,
         Language::Russian,
     ];
 
@@ -35,6 +43,10 @@ impl Language {
             Language::Spanish => "es",
             Language::French => "fr",
             Language::Portuguese => "pt",
+            Language::Italian => "it",
+            Language::Turkish => "tr",
+            Language::Dutch => "nl",
+            Language::Czech => "cs",
             Language::Russian => "ru",
         }
     }
@@ -48,6 +60,10 @@ impl Language {
             Language::Spanish => "Español",
             Language::French => "Français",
             Language::Portuguese => "Português",
+            Language::Italian => "Italiano",
+            Language::Turkish => "Türkçe",
+            Language::Dutch => "Nederlands",
+            Language::Czech => "Čeština",
             Language::Russian => "Русский",
         }
     }
@@ -60,7 +76,11 @@ impl Language {
             Language::German => Language::Spanish,
             Language::Spanish => Language::French,
             Language::French => Language::Portuguese,
-            Language::Portuguese => Language::Russian,
+            Language::Portuguese => Language::Italian,
+            Language::Italian => Language::Turkish,
+            Language::Turkish => Language::Dutch,
+            Language::Dutch => Language::Czech,
+            Language::Czech => Language::Russian,
             Language::Russian => Language::English,
         }
     }
