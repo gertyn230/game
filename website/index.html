@@ -670,10 +670,10 @@ a.btn.g:hover {
 <h2>Завантажити гру</h2>
 <div style="margin-top:36px">
 <div class="dl"><h3>Windows</h3><span>Десктопна версія • EXE</span><a class="btn" href="https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage.exe">Завантажити</a></div>
-<div class="dl"><h3>macOS</h3><span>Десктопна версія • DMG</span><a class="btn" href="https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-macOS.dmg">Завантажити</a></div>
+<div class="dl"><h3>macOS</h3><span>Desktop build • DMG</span><button class="btn" type="button" disabled style="opacity:0.5;cursor:not-allowed;pointer-events:none">Soon...</button></div>
 <div class="dl"><h3>Linux</h3><span>Десктопна версія • Binary</span><a class="btn" href="https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage">Завантажити</a></div>
 <div class="dl"><h3>Android</h3><span>Мобільна версія • APK</span><a class="btn" href="https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-android.apk">Завантажити</a></div>
-<div class="dl"><h3>iOS</h3><span>Мобільна версія • IPA</span><a class="btn" href="https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-iOS.ipa">Завантажити</a></div>
+<div class="dl"><h3>iOS</h3><span>Mobile build • IPA</span><button class="btn" type="button" disabled style="opacity:0.5;cursor:not-allowed;pointer-events:none">Soon...</button></div>
 </div></div></section>
 
 <section class="sheet last" id="community"><div class="in">
@@ -2029,7 +2029,7 @@ function setLang(lang) {
   if (downloads[1]) {
     downloads[1].querySelector('h3').textContent = t.download_macos;
     downloads[1].querySelector('span').textContent = t.download_macos_desc;
-    downloads[1].querySelector('.btn').textContent = t.download_btn;
+    downloads[1].querySelector('.btn').textContent = 'Soon...';
   }
   if (downloads[2]) {
     downloads[2].querySelector('h3').textContent = t.download_linux;
@@ -2044,7 +2044,7 @@ function setLang(lang) {
   if (downloads[4]) {
     downloads[4].querySelector('h3').textContent = t.download_ios;
     downloads[4].querySelector('span').textContent = t.download_ios_desc;
-    downloads[4].querySelector('.btn').textContent = t.download_btn;
+    downloads[4].querySelector('.btn').textContent = 'Soon...';
   }
 
   // Community секція
