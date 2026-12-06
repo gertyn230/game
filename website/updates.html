@@ -249,10 +249,70 @@ html, body { overflow-x: hidden; max-width: 100%; }
   </div>
 
   <div id="updatesList">
-    <!-- Версія 1.8.1 -->
+    <!-- Version 1.13.1 -->
     <div class="update-card" style="border:1.5px solid var(--leaf)">
       <div class="update-meta">
-        <span class="badge-version" style="background:var(--leaf);color:#fff" id="bLatest">v1.8.1 (Остання версія)</span>
+        <span class="badge-version" style="background:var(--leaf);color:#fff" id="bLatest">v1.13.1 (Latest)</span>
+        <span class="update-date" id="d1131">December 06, 2026</span>
+      </div>
+      <h2 class="update-title" id="t1131">🌍 12 Languages, English Default & Mobile Polish</h2>
+      <p class="update-desc" id="desc1131">
+        Major localization and mobile usability update:<br>
+        • <b>12 languages:</b> English (default), Ukrainian, Polish, German, Spanish, French, Portuguese, Italian, Turkish, Dutch, Czech, and Russian.<br>
+        • <b>Improved language picker:</b> 4×3 grid in game settings and compact dropdown across the website.<br>
+        • <b>Android fixes:</b> native system browser launch for Google sign-in and automatic virtual keyboard for inputs & chat.<br>
+        • <b>Mobile web layout:</b> responsive tables, header, and forms across all website pages.
+      </p>
+    </div>
+
+    <!-- Version 1.12.0 -->
+    <div class="update-card">
+      <div class="update-meta">
+        <span class="badge-version">v1.12.0</span>
+        <span class="update-date" id="d1120">December 04, 2026</span>
+      </div>
+      <h2 class="update-title" id="t1120">🎉 Server World Events</h2>
+      <p class="update-desc" id="desc1120">
+        Live server-wide events controllable from the Admin Console & Discord:<br>
+        • <b>Gold Rush (×2):</b> double resources & gold rewards.<br>
+        • <b>Fishing Festival (×2):</b> faster fish bites.<br>
+        • <b>Blood Moon (×2):</b> double hunting points.<br>
+        • <b>Meteor Shower:</b> instant world resource respawn.
+      </p>
+    </div>
+
+    <!-- Version 1.11.0 -->
+    <div class="update-card">
+      <div class="update-meta">
+        <span class="badge-version">v1.11.0</span>
+        <span class="update-date" id="d1110">December 04, 2026</span>
+      </div>
+      <h2 class="update-title" id="t1110">⛏️ Underground Mine, Expanded 128×128 World & Audio Sync</h2>
+      <p class="update-desc" id="desc1110">
+        • Expanded world map to <b>128×128</b> with 3 mine entrances.<br>
+        • Separate underground <b>Mine</b> dimension with ores and safe zone from surface bears.<br>
+        • Adaptive music (Menu / Surface / Mine) without interruptions, synced action SFX, and instant footsteps.
+      </p>
+    </div>
+
+    <!-- Version 1.10.0 -->
+    <div class="update-card">
+      <div class="update-meta">
+        <span class="badge-version">v1.10.0</span>
+        <span class="update-date" id="d1100">December 03, 2026</span>
+      </div>
+      <h2 class="update-title" id="t1100">🎁 Daily Quests, Discord Bridge & Live Market</h2>
+      <p class="update-desc" id="desc1100">
+        • Daily login streak bonuses and 3 daily quests with gold rewards.<br>
+        • Two-way Discord ↔ In-Game chat bridge, Discord account linking, and slash commands.<br>
+        • Live player market, public leaderboard, and clickable player profiles on the website.
+      </p>
+    </div>
+
+    <!-- Версія 1.8.1 -->
+    <div class="update-card">
+      <div class="update-meta">
+        <span class="badge-version">v1.8.1</span>
         <span class="update-date" id="d181">26 Листопада 2026</span>
       </div>
       <h2 class="update-title" id="t181">✨ Швидкий вхід безпосередньо в грі та оновлений інтерфейс</h2>
@@ -347,7 +407,19 @@ const translations = {
     nav_download: 'Завантажити',
     page_title: 'Журнал оновлень',
     page_desc: 'Історія патчів, нові можливості та вдосконалення Pixel Village',
-    b_latest: 'v1.8.1 (Остання версія)',
+    b_latest: 'v1.13.1 (Остання версія)',
+    d1131: '06 Грудня 2026',
+    t1131: '🌍 12 мов, англійська за замовчуванням та мобільні покращення',
+    desc1131: 'Велике оновлення локалізації та зручності на телефонах:<br>• <b>12 мов:</b> англійська (основна), українська, польська, німецька, іспанська, французька, португальська, італійська, турецька, нідерландська, чеська та російська.<br>• <b>Зручний вибір мови:</b> сітка 4×3 у налаштуваннях гри та компактний випадаючий список на сайті.<br>• <b>Виправлення для Android:</b> відкриття системного браузера для входу через Google та автоматичний виклик клавіатури для полів вводу і чату.<br>• <b>Мобільна адаптація сайту:</b> зручні таблиці, шапка та форми на будь-якому екрані.',
+    d1120: '04 Грудня 2026',
+    t1120: '🎉 Світові івенти на сервері',
+    desc1120: 'Живі серверні події з керуванням через адмін-панель та Discord:<br>• <b>Золота лихоманка (×2):</b> подвійний видобуток ресурсів і нагороди золотом.<br>• <b>Фестиваль рибалки (×2):</b> прискорений кльов.<br>• <b>Кривавий місяць (×2):</b> подвійні очки полювання.<br>• <b>Зоряний дощ:</b> миттєве відновлення ресурсів світу.',
+    d1110: '04 Грудня 2026',
+    t1110: '⛏️ Підземна шахта, карта 128×128 та оновлений звук',
+    desc1110: '• Розширена карта світу до <b>128×128</b> із 3 входами в шахти.<br>• Окрема підземна <b>Шахта</b> з рудами та захистом від поверхневих ведмедів.<br>• Адаптивна музика (Меню / Світ / Шахта), синхронізовані звуки дій та миттєві кроки.',
+    d1100: '03 Грудня 2026',
+    t1100: '🎁 Щоденні квести, Discord-міст та Живий ринок',
+    desc1100: '• Щоденні бонуси за серію входів та 3 щоденних завдання.<br>• Двосторонній чат між грою та Discord, привʼязка акаунту та slash-команди.<br>• Живий ринок, таблиця лідерів та профілі гравців на сайті.',
     d181: '26 Листопада 2026',
     t181: '✨ Швидкий вхід безпосередньо в грі та оновлений інтерфейс',
     desc181: 'Повне оновлення та виправлення інтерфейсу входу:<br>• <b>Миттєвий старт без браузера:</b> реєстрація та вхід доступні прямо в самій грі за 5 секунд.<br>• <b>Чистий піксельний шрифт:</b> видалено непідтримувані гліфи смайликів, які відображалися у вигляді порожніх квадратів [].<br>• <b>Акуратна верстка:</b> виправлено накладання тексту помилок та оптимізовано розташування полів вводу.<br>• <b>Авто-збереження:</b> гравець більше не мусить вводити пароль щоразу при запуску гри.',
@@ -377,7 +449,19 @@ const translations = {
     nav_download: 'Download',
     page_title: 'Update Changelog',
     page_desc: 'Patch history, new features, and improvements in Pixel Village',
-    b_latest: 'v1.8.1 (Latest)',
+    b_latest: 'v1.13.1 (Latest)',
+    d1131: 'December 06, 2026',
+    t1131: '🌍 12 Languages, English Default & Mobile Polish',
+    desc1131: 'Major localization and mobile usability update:<br>• <b>12 languages:</b> English (default), Ukrainian, Polish, German, Spanish, French, Portuguese, Italian, Turkish, Dutch, Czech, and Russian.<br>• <b>Improved language picker:</b> 4×3 grid in game settings and compact dropdown across the website.<br>• <b>Android fixes:</b> native system browser launch for Google sign-in and automatic virtual keyboard for inputs & chat.<br>• <b>Mobile web layout:</b> responsive tables, header, and forms across all website pages.',
+    d1120: 'December 04, 2026',
+    t1120: '🎉 Server World Events',
+    desc1120: 'Live server-wide events controllable from the Admin Console & Discord:<br>• <b>Gold Rush (×2):</b> double resources & gold rewards.<br>• <b>Fishing Festival (×2):</b> faster fish bites.<br>• <b>Blood Moon (×2):</b> double hunting points.<br>• <b>Meteor Shower:</b> instant world resource respawn.',
+    d1110: 'December 04, 2026',
+    t1110: '⛏️ Underground Mine, Expanded 128×128 World & Audio Sync',
+    desc1110: '• Expanded world map to <b>128×128</b> with 3 mine entrances.<br>• Separate underground <b>Mine</b> dimension with ores and safe zone from surface bears.<br>• Adaptive music (Menu / Surface / Mine) without interruptions, synced action SFX, and instant footsteps.',
+    d1100: 'December 03, 2026',
+    t1100: '🎁 Daily Quests, Discord Bridge & Live Market',
+    desc1100: '• Daily login streak bonuses and 3 daily quests with gold rewards.<br>• Two-way Discord ↔ In-Game chat bridge, Discord account linking, and slash commands.<br>• Live player market, public leaderboard, and clickable player profiles on the website.',
     d181: 'November 26, 2026',
     t181: '✨ Fast In-Game Login & Revamped Interface',
     desc181: 'Full login interface revamp and bug fixes:<br>• <b>Instant start without browser:</b> registration and login available right inside the game in 5 seconds.<br>• <b>Clean pixel font:</b> removed unsupported emoji glyphs that previously rendered as blank boxes [].<br>• <b>Refined layout:</b> fixed overlapping error messages and optimized input field placements.<br>• <b>Auto-save session:</b> no need to re-enter your password on every game launch.',
@@ -407,7 +491,19 @@ const translations = {
     nav_download: 'Скачать',
     page_title: 'Журнал обновлений',
     page_desc: 'История патчей, новые возможности и улучшения Pixel Village',
-    b_latest: 'v1.8.1 (Последняя версия)',
+    b_latest: 'v1.13.1 (Последняя версия)',
+    d1131: '06 Декабря 2026',
+    t1131: '🌍 12 языков, английский по умолчанию и мобильные улучшения',
+    desc1131: 'Крупное обновление локализации и удобства на телефонах:<br>• <b>12 языков:</b> английский (основной), украинский, польский, немецкий, испанский, французский, португальский, итальянский, турецкий, нидерландский, чешский и русский.<br>• <b>Удобный выбор языка:</b> сетка 4×3 в настройках игры и компактный список на сайте.<br>• <b>Исправления для Android:</b> открытие системного браузера для входа через Google и автоматический вызов клавиатуры для полей ввода и чата.<br>• <b>Мобильная адаптация сайта:</b> удобные таблицы, шапка и формы на любом экране.',
+    d1120: '04 Декабря 2026',
+    t1120: '🎉 Мировые ивенты на сервере',
+    desc1120: 'Живые серверные события с управлением из админ-панели и Discord:<br>• <b>Золотая лихорадка (×2):</b> двойная добыча ресурсов и награды золотом.<br>• <b>Фестиваль рыбалки (×2):</b> ускоренный клёв.<br>• <b>Кровавая луна (×2):</b> двойные очки охоты.<br>• <b>Звёздный дождь:</b> мгновенное восстановление ресурсов мира.',
+    d1110: '04 Декабря 2026',
+    t1110: '⛏️ Подземная шахта, карта 128×128 и обновлённый звук',
+    desc1110: '• Расширена карта мира до <b>128×128</b> с 3 входами в шахты.<br>• Отдельная подземная <b>Шахта</b> с рудами и защитой от поверхностных медведей.<br>• Адаптивная музыка (Меню / Мир / Шахта), синхронизированные звуки действий и мгновенные шаги.',
+    d1100: '03 Декабря 2026',
+    t1100: '🎁 Ежедневные квесты, Discord-мост и Живой рынок',
+    desc1100: '• Ежедневные бонусы за серию входов и 3 ежедневных задания.<br>• Двусторонний чат между игрой и Discord, привязка аккаунта и slash-команды.<br>• Живой рынок, таблица лидеров и профили игроков на сайте.',
     d181: '26 Ноября 2026',
     t181: '✨ Быстрый вход прямо в игре и обновлённый интерфейс',
     desc181: 'Полное обновление и исправление интерфейса входа:<br>• <b>Мгновенный старт без браузера:</b> регистрация и вход доступны прямо в самой игре за 5 секунд.<br>• <b>Чистый пиксельный шрифт:</b> удалены неподдерживаемые глифы смайликов, отображавшиеся в виде пустых квадратов [].<br>• <b>Аккуратная верстка:</b> исправлено наложение текста ошибок и оптимизировано расположение полей ввода.<br>• <b>Автосохранение:</b> больше не нужно вводить пароль при каждом запуске игры.',
@@ -451,29 +547,11 @@ function setLang(lang) {
   if (el('pageDesc')) el('pageDesc').textContent = t.page_desc;
 
   if (el('bLatest')) el('bLatest').textContent = t.b_latest;
-  if (el('d181')) el('d181').textContent = t.d181;
-  if (el('t181')) el('t181').textContent = t.t181;
-  if (el('desc181')) el('desc181').innerHTML = t.desc181;
-
-  if (el('d180')) el('d180').textContent = t.d180;
-  if (el('t180')) el('t180').textContent = t.t180;
-  if (el('desc180')) el('desc180').innerHTML = t.desc180;
-
-  if (el('d175')) el('d175').textContent = t.d175;
-  if (el('t175')) el('t175').textContent = t.t175;
-  if (el('desc175')) el('desc175').innerHTML = t.desc175;
-
-  if (el('d173')) el('d173').textContent = t.d173;
-  if (el('t173')) el('t173').textContent = t.t173;
-  if (el('desc173')) el('desc173').innerHTML = t.desc173;
-
-  if (el('d160')) el('d160').textContent = t.d160;
-  if (el('t160')) el('t160').textContent = t.t160;
-  if (el('desc160')) el('desc160').innerHTML = t.desc160;
-
-  if (el('d150')) el('d150').textContent = t.d150;
-  if (el('t150')) el('t150').textContent = t.t150;
-  if (el('desc150')) el('desc150').innerHTML = t.desc150;
+  ['1131','1120','1110','1100','181','180','175','173','160','150'].forEach(v => {
+    if (el('d' + v)) el('d' + v).textContent = t['d' + v];
+    if (el('t' + v)) el('t' + v).textContent = t['t' + v];
+    if (el('desc' + v)) el('desc' + v).innerHTML = t['desc' + v];
+  });
 
   if (el('footerText')) el('footerText').innerHTML = t.footer;
 }
