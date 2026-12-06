@@ -1256,6 +1256,7 @@ async fn main() {
                 Cmd::Act => {}
                 Cmd::AccountField(f) => {
                     acc_ui.active_field = f;
+                    macroquad::miniquad::window::show_keyboard(true);
                 }
                 Cmd::AccountSwitchModeTab(m) => {
                     acc_ui.mode = m;
@@ -1408,6 +1409,7 @@ async fn main() {
                 }
                 Cmd::ChatToggle => {
                     chat_open = !chat_open;
+                    macroquad::miniquad::window::show_keyboard(chat_open);
                     if !chat_open {
                         chat_input.clear();
                     }
@@ -1419,6 +1421,7 @@ async fn main() {
                     }
                     chat_input.clear();
                     chat_open = false;
+                    macroquad::miniquad::window::show_keyboard(false);
                 }
                 Cmd::ClaimDaily => out.push(ClientMsg::ClaimDaily),
                 Cmd::ClaimQuest(idx) => out.push(ClientMsg::ClaimQuest { idx }),
@@ -2201,7 +2204,11 @@ fn handle_account_typing(acc_ui: &mut AccountUiState, cmds: &mut Vec<Cmd>) {
 /// Обробити одну Cmd акаунту. Повертає Some(true) = «старт гри», Some(false) = «закрити модал», None = нічого.
 fn handle_account_cmd(c: Cmd, acc_ui: &mut AccountUiState, net: &Net, g: &mut Game, now: f64) -> Option<bool> {
     match c {
-        Cmd::AccountField(f) => { acc_ui.active_field = f; None }
+        Cmd::AccountField(f) => {
+            acc_ui.active_field = f;
+            macroquad::miniquad::window::show_keyboard(true);
+            None
+        }
         Cmd::AccountSwitchModeTab(m) => {
             acc_ui.mode = m;
             acc_ui.active_field = match m { 0 => 0, 1 => 2, 3 => 4, _ => 0 };

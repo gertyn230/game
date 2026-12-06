@@ -1312,9 +1312,11 @@ async function handleGoogleSignIn() {
   } catch (err) {
     console.warn("Popup sign-in failed, trying redirect mode:", err);
     try {
+      sessionStorage.setItem('pv_google_redirect', '1');
       showAlert('authAlert', 'Перенаправляємо на сторінку входу Google...', false);
       await auth.signInWithRedirect(googleProvider);
     } catch (redirectErr) {
+      sessionStorage.removeItem('pv_google_redirect');
       console.error("Redirect sign-in error:", redirectErr);
       showAlert('authAlert', 'Помилка входу через Google: ' + (redirectErr.message || err.message));
     }
@@ -1324,22 +1326,27 @@ async function handleGoogleSignIn() {
 }
 
 async function processGoogleUser(user) {
-  const idToken = await user.getIdToken();
-  const resp = await fetch(`${API_BASE}/api/account/google`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: user.email,
-      username: user.displayName || user.email.split('@')[0],
-      firebase_uid: user.uid,
-      id_token: idToken
-    })
-  });
-  const data = await resp.json();
-  if (data.success) {
-    saveSession(data.account, data.session_token);
-  } else {
-    showAlert('authAlert', data.error || 'Помилка авторизації через Google');
+  try {
+    const idToken = await user.getIdToken();
+    const resp = await fetch(`${API_BASE}/api/account/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: user.email,
+        username: user.displayName || user.email.split('@')[0],
+        firebase_uid: user.uid,
+        id_token: idToken
+      })
+    });
+    const data = await resp.json();
+    if (data.success) {
+      saveSession(data.account, data.session_token);
+    } else {
+      showAlert('authAlert', data.error || 'Помилка авторизації через Google');
+    }
+  } catch (e) {
+    console.error("processGoogleUser error:", e);
+    showAlert('authAlert', 'Помилка зʼєднання з сервером при вході через Google: ' + (e.message || e));
   }
 }
 
@@ -1801,13 +1808,19 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Handle returning from Google Redirect Auth
   if (auth) {
+    const hadRedirect = sessionStorage.getItem('pv_google_redirect') === '1';
     try {
       const result = await auth.getRedirectResult();
+      sessionStorage.removeItem('pv_google_redirect');
       if (result && result.user) {
         await processGoogleUser(result.user);
+      } else if (hadRedirect) {
+        showAlert('authAlert', 'Браузер заблокував повернення з Google (third-party cookies). Відкрийте сайт у Chrome/Safari або увійдіть через Email нижче.');
       }
     } catch (redirectErr) {
+      sessionStorage.removeItem('pv_google_redirect');
       console.warn("getRedirectResult error:", redirectErr);
+      showAlert('authAlert', 'Помилка входу через Google: ' + (redirectErr.message || redirectErr));
     }
   }
 });
