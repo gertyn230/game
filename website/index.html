@@ -2395,7 +2395,7 @@ function renderLb() {
       : `⭐ ${r.score}`;
     return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
       <td style="padding:11px 16px;font-weight:700">${medal}</td>
-      <td style="padding:11px 16px">${rt}<a href="javascript:void(0)" onclick="openPlayerProfile('${escLb(r.username).replace(/'/g, "\\'")}')" style="color:#38bdf8;text-decoration:none;font-weight:600">${escLb(r.username)}</a></td>
+      <td style="padding:11px 16px">${rt}<a href="javascript:void(0)" data-player="${escLb(r.username)}" onclick="openPlayerProfile(this.dataset.player)" style="color:#38bdf8;text-decoration:none;font-weight:600">${escLb(r.username)}</a></td>
       <td style="padding:11px 16px;text-align:right;font-weight:700">${val}</td>
     </tr>`;
   }).join('');
@@ -2449,7 +2449,7 @@ function renderMarket() {
     const nm = names[o.item] || ('#' + o.item);
     return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
       <td style="padding:11px 16px"><strong>${escLb(nm)}</strong> ×${o.qty}</td>
-      <td style="padding:11px 16px"><a href="javascript:void(0)" onclick="openPlayerProfile('${escLb(o.seller_name).replace(/'/g, "\\'")}')" style="color:#38bdf8;text-decoration:none">${escLb(o.seller_name)}</a></td>
+      <td style="padding:11px 16px"><a href="javascript:void(0)" data-player="${escLb(o.seller_name)}" onclick="openPlayerProfile(this.dataset.player)" style="color:#38bdf8;text-decoration:none">${escLb(o.seller_name)}</a></td>
       <td style="padding:11px 16px;text-align:right;font-weight:700;color:#fbbf24">🪙 ${o.price}</td>
     </tr>`;
   }).join('');

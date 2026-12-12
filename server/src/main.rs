@@ -68,6 +68,7 @@ struct Conn {
     account_email: Option<String>,
     account_gold: u32,
     last_quest_at: Option<Instant>,
+    last_save_at: Option<Instant>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -641,7 +642,6 @@ async fn main() {
         .route("/api/admin/bans", get(api_list_bans))
         .route("/api/admin/logs", get(api_admin_logs))
         .route("/api/admin/tickets", get(api_tickets))
-        .route("/api/admin/ticket/create", post(api_create_ticket))
         .route("/api/admin/ticket/update", post(api_update_ticket))
         .route("/api/admin/promos", get(api_get_promos))
         .route("/api/admin/promo/create", post(api_create_promo))
@@ -778,7 +778,7 @@ async fn api_ban(State(app): State<App>, headers: HeaderMap, Json(req): Json<Ban
 
     let now = chrono::Utc::now().timestamp();
     let expires_at = duration_hours.map(|h| {
-        let h = h.min(87600);
+        let h = h.clamp(1, 87600);
         now + h.saturating_mul(3600)
     });
 
@@ -895,7 +895,7 @@ async fn api_mute(State(app): State<App>, headers: HeaderMap, Json(req): Json<Mu
 
     let now = chrono::Utc::now().timestamp();
     let expires_at = duration_hours.map(|h| {
-        let h = h.min(87600);
+        let h = h.clamp(1, 87600);
         now + h.saturating_mul(3600)
     });
 
@@ -1207,6 +1207,10 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
         if w.players.len() >= MAX_PLAYERS {
             return;
         }
+        let same_ip_count = w.players.values().filter(|c| c.ip == client_ip).count();
+        if same_ip_count >= 5 {
+            return;
+        }
         w.next_id += 1;
         let id = w.next_id;
         // TODO #13: Don't insert player until Join is received and ban check passes. Reject all messages from unjoined sessions.
@@ -1237,6 +1241,7 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
                 account_email: None,
                 account_gold: 0,
                 last_quest_at: None,
+                last_save_at: None,
             },
         );
         let dead: Vec<(u32, u32)> = w
@@ -1539,7 +1544,13 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             if item >= ITEM_COUNT || qty == 0 || qty > 100 || price == 0 || price > 50_000 {
                 return;
             }
-            let email_opt = w.players.get(&id).and_then(|c| c.account_email.clone());
+            let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Увійдіть в акаунт для торгівлі на ринку!".into() });
+                }
+                return;
+            };
+            let email_opt = Some(email.clone());
             // Limit to max 5 concurrent market offers per player
             let player_offers_count = w.offers.iter().filter(|o| {
                 o.seller == id || match (&email_opt, w.offer_emails.get(&o.id)) {
@@ -1592,25 +1603,44 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             }
         }
         ClientMsg::Buy { id: oid } => {
+            let Some(buyer_email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Увійдіть в акаунт для покупок на ринку!".into() });
+                }
+                return;
+            };
             let Some(pos) = w.offers.iter().position(|o| o.id == oid) else {
                 if let Some(c) = w.players.get(&id) {
                     reply(c, &ServerMsg::Err { text: "Уже продано".into() });
                 }
                 return;
             };
-            let buyer_email = w.players.get(&id).and_then(|c| c.account_email.clone());
+            let offer_price = w.offers[pos].price;
+            let buyer_gold = w.players.get(&id).map(|c| c.account_gold).unwrap_or(0);
+            if buyer_gold < offer_price {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::Err { text: "Недостатньо золота для покупки!".into() });
+                }
+                return;
+            }
             let seller_email = w.offer_emails.get(&oid).cloned();
-            let same_email = match (&buyer_email, &seller_email) {
-                (Some(be), Some(se)) => be.eq_ignore_ascii_case(se),
-                _ => false,
-            };
+            let same_email = seller_email.as_ref().map(|se| buyer_email.eq_ignore_ascii_case(se)).unwrap_or(false);
             if w.offers[pos].seller == id || same_email {
                 return;
             }
             let offer = w.offers.remove(pos);
             w.offer_emails.remove(&oid);
-            if let Some(c) = w.players.get(&id) {
+            if let Some(c) = w.players.get_mut(&id) {
+                c.account_gold = c.account_gold.saturating_sub(offer.price);
                 reply(c, &ServerMsg::Bought { offer: offer.clone() });
+            }
+            {
+                let pool = app.db.clone();
+                let be = buyer_email.clone();
+                let spent = offer.price;
+                tokio::spawn(async move {
+                    let _ = db::deduct_account_gold(&pool, &be, spent).await;
+                });
             }
             let online_seller = w.players.get(&offer.seller).or_else(|| {
                 seller_email.as_ref().and_then(|se| {
@@ -1815,6 +1845,11 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
         ClientMsg::SaveAccount { gold, score, fish, big_fish, inventory, tools, houses, x, y } => {
             let email_opt = w.players.get(&id).and_then(|c| c.account_email.clone());
             if let Some(email) = email_opt {
+                if let Some(prev) = w.players.get(&id).and_then(|c| c.last_save_at) {
+                    if prev.elapsed().as_secs() < 2 {
+                        return;
+                    }
+                }
                 let clean_score = score.min(100_000);
                 let clean_big = if big_fish.is_finite() { big_fish.clamp(0.0, 50.0) } else { 0.0 };
                 let clean_fish = fish.min(5_000);
@@ -1824,10 +1859,11 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 let clean_inv: Vec<u32> = inventory.into_iter().take(32).map(|v| v.min(9_999)).collect();
                 let clean_tools: Vec<i32> = tools.into_iter().take(20).map(|v| v.clamp(-1, 500)).collect();
                 let clean_gold = if let Some(c) = w.players.get_mut(&id) {
+                    c.last_save_at = Some(Instant::now());
                     c.score = clean_score;
                     c.big = clean_big;
                     c.fish = clean_fish;
-                    let capped = gold.min(c.account_gold.saturating_add(5_000));
+                    let capped = gold.min(c.account_gold.saturating_add(1_500));
                     c.account_gold = capped;
                     capped
                 } else {
@@ -2492,9 +2528,15 @@ async fn api_create_promo(State(app): State<App>, headers: HeaderMap, Json(req):
         Err(status) => return status.into_response(),
     };
 
-    match db::add_promocode(&app.db, &req.code, &req.reward, req.limit_uses, &req.expires).await {
+    let code: String = req.code.trim().to_uppercase().chars().take(32).collect();
+    if code.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "success": false, "message": "Введіть код промокоду" }))).into_response();
+    }
+    let limit_uses = req.limit_uses.clamp(1, 1_000_000);
+
+    match db::add_promocode(&app.db, &code, &req.reward, limit_uses, &req.expires).await {
         Ok(_) => {
-            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Створено промокод: {}", req.code)).await;
+            let _ = db::add_log(&app.db, &staff.actor_name, &format!("Створено промокод: {}", code)).await;
             Json(serde_json::json!({ "success": true, "message": "Промокод створено" })).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response()
@@ -2934,8 +2976,16 @@ struct ApiGoogleLoginReq {
 
 async fn api_account_google(
     State(app): State<App>,
+    headers: HeaderMap,
     Json(payload): Json<ApiGoogleLoginReq>,
 ) -> Response {
+    let client_ip = get_client_ip(&headers);
+    if !check_auth_rate_limit(&app, &client_ip).await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+        ).into_response();
+    }
     let id_token = match payload.id_token.as_deref() {
         Some(t) if !t.trim().is_empty() => t,
         _ => {

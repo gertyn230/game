@@ -1554,10 +1554,6 @@ input:focus, select:focus, textarea:focus {
 <script>
 // ==================== STATE & CONFIG ====================
 var urlParams = new URLSearchParams(window.location.search);
-var urlKey = urlParams.get('key');
-if (urlKey) {
-  localStorage.setItem('pv_admin_key', urlKey);
-}
 var urlApi = urlParams.get('api');
 if (urlApi) {
   localStorage.setItem('pv_api_base', urlApi);
@@ -1583,7 +1579,7 @@ function roleBadgeHtml(role) {
 }
 
 var state = {
-  adminKey: urlKey || localStorage.getItem('pv_admin_key') || '',
+  adminKey: localStorage.getItem('pv_admin_key') || '',
   sessionToken: localStorage.getItem('pv_session') || '',
   staffRole: '',
   staffActor: '',
@@ -1632,7 +1628,7 @@ function showToast(message, type = 'info') {
 
 function escapeHtml(s) {
   if (!s) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function formatTime(timestamp) {
