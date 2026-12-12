@@ -1848,6 +1848,19 @@ pub async fn delete_market_offer(pool: &SqlitePool, id: u32) -> Result<(), sqlx:
     Ok(())
 }
 
+pub async fn add_account_gold(pool: &SqlitePool, email: &str, gold: u32) -> Result<(), sqlx::Error> {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() || gold == 0 {
+        return Ok(());
+    }
+    sqlx::query("UPDATE accounts SET gold = gold + ? WHERE email = ?")
+        .bind(gold as i64)
+        .bind(&email)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn credit_offline_sale_gold(pool: &SqlitePool, seller_email: &str, gold: u32) -> Result<(), sqlx::Error> {
     let email = seller_email.trim().to_lowercase();
     if email.is_empty() || gold == 0 {

@@ -524,13 +524,18 @@ async fn main() {
         tokio::spawn(async move {
             let mut iv = tokio::time::interval(Duration::from_millis(66));
             let mut tick = 0u32;
+            let mut last_auto_event = Instant::now();
+            let mut auto_event_idx = 0usize;
+            const AUTO_EVENT_INTERVAL_SECS: u64 = 2700; // 45 хв
+            const AUTO_EVENT_DURATION_SECS: u64 = 600;  // 10 хв
+            const EVENT_KINDS: [&str; 4] = ["gold_rush", "fishing_fest", "blood_moon", "meteor_shower"];
             loop {
                 iv.tick().await;
                 tick += 1;
                 if app.tx.receiver_count() == 0 {
                     continue;
                 }
-                let (players, board, event_ended) = {
+                let (players, board, event_ended, auto_started) = {
                     let mut w = app.world.lock().await;
                     let players: Vec<PlayerState> = w.players.values().map(|c| c.state.clone()).collect();
                     let board = if tick.is_multiple_of(75) {
@@ -554,6 +559,7 @@ async fn main() {
                         if started.elapsed().as_secs() >= *dur {
                             let t = title.clone();
                             w.active_event = None;
+                            last_auto_event = Instant::now();
                             Some(t)
                         } else {
                             None
@@ -561,7 +567,31 @@ async fn main() {
                     } else {
                         None
                     };
-                    (players, board, event_ended)
+                    let auto_started = if w.active_event.is_none()
+                        && !w.players.is_empty()
+                        && last_auto_event.elapsed().as_secs() >= AUTO_EVENT_INTERVAL_SECS
+                    {
+                        let kind = EVENT_KINDS[auto_event_idx % EVENT_KINDS.len()];
+                        auto_event_idx = auto_event_idx.wrapping_add(1);
+                        last_auto_event = Instant::now();
+                        if let Some(title) = event_title_for_kind(kind) {
+                            w.active_event = Some((kind.to_string(), title.to_string(), Instant::now(), AUTO_EVENT_DURATION_SECS));
+                            if kind == "meteor_shower" {
+                                w.dead.clear();
+                            }
+                            push_discord_event(&mut w, DiscordEvent::Event {
+                                title: title.to_string(),
+                                minutes: AUTO_EVENT_DURATION_SECS / 60,
+                                active: true,
+                            });
+                            Some((kind.to_string(), title.to_string()))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    (players, board, event_ended, auto_started)
                 };
                 let _ = app.tx.send(enc(&ServerMsg::Snapshot { players }));
                 if let Some(b) = board {
@@ -575,6 +605,19 @@ async fn main() {
                     }));
                     let _ = app.tx.send(enc(&ServerMsg::Err {
                         text: format!("⏰ Івент «{}» завершився!", t),
+                    }));
+                }
+                if let Some((kind, title)) = auto_started {
+                    if kind == "meteor_shower" {
+                        let _ = app.tx.send(enc(&ServerMsg::World { dead: vec![] }));
+                    }
+                    let _ = app.tx.send(enc(&ServerMsg::WorldEvent {
+                        kind,
+                        title: title.clone(),
+                        secs_left: AUTO_EVENT_DURATION_SECS as u32,
+                    }));
+                    let _ = app.tx.send(enc(&ServerMsg::Err {
+                        text: format!("🎉 ІВЕНТ РОЗПОЧАВСЯ (10 хв): {}!", title),
                     }));
                 }
             }
@@ -691,22 +734,32 @@ async fn index(headers: HeaderMap, State(app): State<App>) -> Response {
     page("Pixel Village: онлайн", &format!("<h1>Онлайн: {}</h1><ul>{rows}</ul>", names.len())).into_response()
 }
 
-async fn api_version() -> Json<serde_json::Value> {
-    // Версія гри - змінюйте при кожному оновленні
+async fn api_version(State(app): State<App>) -> Json<serde_json::Value> {
+    let latest = db::get_game_updates(&app.db)
+        .await
+        .ok()
+        .and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0)) });
+
+    let (date, changes) = if let Some(u) = latest {
+        let lines: Vec<String> = u
+            .description
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        (u.date, lines)
+    } else {
+        (
+            chrono::Utc::now().format("%Y-%m-%d").to_string(),
+            vec!["🚀 Pixel Village".to_string()],
+        )
+    };
+
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "date": "2026-11-26",
-        "changes": [
-            "🔐 Обов'язкова авторизація перед грою (Email або Google)",
-            "🌐 Повноцінний особистий кабінет гравця на сайті",
-            "⚡ Швидкий вхід за одноразовим 6-значним кодом",
-            "🛡️ Захист акаунтів від підбору паролів (Rate Limiting)",
-            "🔑 Можливість самостійної зміни пароля в грі та на сайті",
-            "🎁 Активація промокодів онлайн у кабінеті гравця",
-            "📋 Підтримка та тікети безпосередньо з веб-кабінету",
-            "🚀 Багатосторінковий портал: Кабінет, База знань, Оновлення"
-        ],
-        "download": "https://pixel-village.online/cabinet"
+        "date": date,
+        "changes": changes,
+        "download": "https://pixel-village.online/#download"
     }))
 }
 
@@ -1991,14 +2044,14 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             drop(w);
             if let Ok(Some((state, base_gold))) = db::claim_daily_reward(&app.db, &email).await {
                 let gold = if is_gold_rush {
-                    let _ = db::credit_offline_sale_gold(&app.db, &email, base_gold).await;
-                    let _ = db::claim_pending_gold(&app.db, &email).await;
+                    let _ = db::add_account_gold(&app.db, &email, base_gold).await;
                     base_gold * 2
                 } else {
                     base_gold
                 };
-                let w = app.world.lock().await;
-                if let Some(c) = w.players.get(&id) {
+                let mut w = app.world.lock().await;
+                if let Some(c) = w.players.get_mut(&id) {
+                    c.account_gold = c.account_gold.saturating_add(gold);
                     reply(c, &ServerMsg::DailyState { state: state.clone() });
                     reply(c, &ServerMsg::RewardGold {
                         gold,
@@ -2035,14 +2088,14 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             drop(w);
             if let Ok(Some((state, base_gold))) = db::claim_quest_reward(&app.db, &email, idx).await {
                 let gold = if is_gold_rush {
-                    let _ = db::credit_offline_sale_gold(&app.db, &email, base_gold).await;
-                    let _ = db::claim_pending_gold(&app.db, &email).await;
+                    let _ = db::add_account_gold(&app.db, &email, base_gold).await;
                     base_gold * 2
                 } else {
                     base_gold
                 };
-                let w = app.world.lock().await;
-                if let Some(c) = w.players.get(&id) {
+                let mut w = app.world.lock().await;
+                if let Some(c) = w.players.get_mut(&id) {
+                    c.account_gold = c.account_gold.saturating_add(gold);
                     reply(c, &ServerMsg::DailyState { state });
                     reply(c, &ServerMsg::RewardGold {
                         gold,
@@ -2143,7 +2196,6 @@ async fn api_create_ticket(State(app): State<App>, headers: HeaderMap, Json(req)
 #[derive(serde::Deserialize)]
 struct PromoRedeemReq {
     code: String,
-    player: Option<String>,
 }
 
 async fn api_redeem_promo(State(app): State<App>, headers: HeaderMap, Json(req): Json<PromoRedeemReq>) -> Response {
@@ -2169,14 +2221,24 @@ async fn api_redeem_promo(State(app): State<App>, headers: HeaderMap, Json(req):
         }
     }
 
+    let Some(token) = extract_auth_credential(&headers) else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "success": false, "message": "Увійдіть у кабінет для активації промокоду" })),
+        ).into_response();
+    };
+    let Ok(Some(user)) = db::get_session_user(&app.db, &token).await else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "success": false, "message": "Сесія недійсна. Перезайдіть у кабінет" })),
+        ).into_response();
+    };
+
     let code: String = req.code.trim().to_uppercase().chars().take(32).collect();
     if code.is_empty() {
         return Json(serde_json::json!({ "success": false, "message": "Введіть промокод" })).into_response();
     }
-    let player: String = req.player.as_deref().unwrap_or("Гравець").trim().chars().take(32).collect();
-    if player.is_empty() {
-        return Json(serde_json::json!({ "success": false, "message": "Введіть нікнейм гравця" })).into_response();
-    }
+    let player: String = user.username;
 
     match db::redeem_promocode(&app.db, &code, &player).await {
         Ok(db::RedeemResult::Success(reward)) => {

@@ -750,7 +750,7 @@ input:focus, select:focus, textarea:focus {
       <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);" id="pingMs">--ms</span>
     </div>
     <div style="color:var(--text-dim);font-size:11px;text-align:center;">
-      Версія v<span id="serverVersion">1.8.7</span>
+      Версія v<span id="serverVersion">1.14.0</span>
     </div>
   </div>
 </aside>
@@ -1847,12 +1847,8 @@ async function refreshAll() {
   state.isRefreshing = true;
 
   try {
-    // 1. Fetch both VPS and Render players list
     var vpsData = await fetch(getApiBase() + '/api/players').then(r => r.json()).catch(() => null);
-    // Fetch render players via VPS proxy or direct
-    var renderData = await fetch('https://game-n6ay.onrender.com/api/players')
-      .then(r => r.json())
-      .catch(() => fetch(getApiBase() + '/api/render/api/players').then(r => r.json()).catch(() => null));
+    var renderData = null;
 
     var vpsList = (vpsData && vpsData.players) ? vpsData.players.map(p => Object.assign({}, p, { server: 'VPS' })) : [];
     var renderList = (renderData && renderData.players) ? renderData.players.map(p => Object.assign({}, p, { server: 'Render' })) : [];

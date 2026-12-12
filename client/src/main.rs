@@ -1646,11 +1646,14 @@ async fn main() {
         g.particles.update(dt);
         let (px, py) = (g.x, g.y);
 
-        // Адаптивна музика: однакова спокійна тема на поверхні та в меню, і окрема тема в шахті
+        // Адаптивна музика: тема дня/ночі на поверхні та окрема тема в шахті
+        let is_blood_moon = g.active_event.as_ref().map(|e| e.0 == "blood_moon").unwrap_or(false);
         let desired_music = if g.in_mine {
             audio::MusicMode::Mine
+        } else if is_blood_moon || g.night() > 0.35 {
+            audio::MusicMode::Night
         } else {
-            audio::MusicMode::Menu
+            audio::MusicMode::Day
         };
         audio.set_music_mode(desired_music);
 
