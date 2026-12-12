@@ -102,7 +102,6 @@ impl SettingsMenu {
     /// Малює меню налаштувань, повертає (close_settings, disconnect)
     pub fn draw(&mut self, font: &Font, texts: &Texts, settings: &mut Settings) -> (bool, bool) {
         let (sw, sh) = (screen_width(), screen_height());
-        let fs = (sw.min(sh) * 0.038).clamp(15.0, 24.0);
 
         // Обробка зміни клавіші в режимі ребінду
         if let Some(action) = self.rebinding {
@@ -122,11 +121,12 @@ impl SettingsMenu {
         // Затемнення фону гри
         draw_rectangle(0.0, 0.0, sw, sh, ha(0x060911, 0.78));
 
-        // Головна панель налаштувань
-        let pw = (sw * 0.72).clamp(520.0, 780.0);
-        let ph = (sh * 0.84).clamp(460.0, 680.0);
+        // Головна панель налаштувань (адаптивна під будь-який екран)
+        let pw = (sw * 0.80).clamp(300.0, 780.0).min(sw - 16.0);
+        let ph = (sh * 0.90).clamp(360.0, 680.0).min(sh - 16.0);
         let px = (sw - pw) / 2.0;
         let py = (sh - ph) / 2.0;
+        let fs = (ph * 0.036).min(pw * 0.032).clamp(13.0, 22.0);
 
         draw_modern_panel(px, py, pw, ph);
 
@@ -204,9 +204,13 @@ impl SettingsMenu {
         }
 
         // Область вмісту
-        let content_y = tab_y + tab_h + fs * 1.0;
-        let content_h = ph - (content_y - py) - fs * 3.5;
-        let content_rect = Rect::new(px + 35.0, content_y, pw - 70.0, content_h);
+        let content_y = tab_y + tab_h + fs * 0.85;
+        let bottom_btn_w = fs * 9.0;
+        let bottom_btn_h = fs * 2.05;
+        let bottom_btn_x = px + (pw - bottom_btn_w) / 2.0;
+        let bottom_btn_y = py + ph - bottom_btn_h - fs * 0.75;
+        let content_h = (bottom_btn_y - content_y - fs * 0.65).max(120.0);
+        let content_rect = Rect::new(px + 30.0, content_y, pw - 60.0, content_h);
 
         match self.category {
             SettingsCategory::General => self.draw_modern_general(font, texts, settings, content_rect, fs),
@@ -215,10 +219,6 @@ impl SettingsMenu {
         }
 
         // Нижня панель: Кнопка "Закрити"
-        let bottom_btn_w = fs * 9.0;
-        let bottom_btn_h = fs * 2.1;
-        let bottom_btn_x = px + (pw - bottom_btn_w) / 2.0;
-        let bottom_btn_y = py + ph - bottom_btn_h - fs * 0.8;
         let btn_hovered = is_button_hovered(bottom_btn_x, bottom_btn_y, bottom_btn_w, bottom_btn_h);
         draw_modern_button(font, bottom_btn_x, bottom_btn_y, bottom_btn_w, bottom_btn_h, texts.close, fs * 0.95, btn_hovered, false);
 
@@ -233,17 +233,20 @@ impl SettingsMenu {
         (should_close, false)
     }
 
-    /// Вкладка "Загальні" (Мова + Сервер)
+    /// Вкладка "Загальні" (Мова + Мобільний режим + Версія)
     fn draw_modern_general(&mut self, font: &Font, texts: &Texts, settings: &mut Settings, rect: Rect, fs: f32) {
-        // Секція вибору мови (зручна сітка 4×3 для 12 мов)
-        text(font, texts.language, rect.x, rect.y + fs * 0.9, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
+        // Масштабуємо вертикальні відступи так, щоб усе гарантовано помістилось у rect.h
+        let u = (rect.h / 13.8).min(fs);
+
+        // Секція вибору мови (сітка 4×3 для 12 мов)
+        text(font, texts.language, rect.x, rect.y + u * 0.85, u * 1.0, Color::from_rgba(241, 245, 249, 255));
 
         let cols = 4;
-        let gap_x = 8.0;
-        let gap_y = 6.0;
+        let gap_x = (u * 0.35).max(5.0);
+        let gap_y = (u * 0.28).max(4.0);
         let lang_btn_w = (rect.w - gap_x * (cols as f32 - 1.0)) / cols as f32;
-        let lang_btn_h = fs * 1.95;
-        let lang_y = rect.y + fs * 1.4;
+        let lang_btn_h = u * 1.75;
+        let lang_y = rect.y + u * 1.25;
 
         for (i, lang) in Language::ALL.iter().enumerate() {
             let col = i % cols;
@@ -291,27 +294,27 @@ impl SettingsMenu {
         }
 
         // Секція мобільного інтерфейсу (для сенсорних екранів або тестування)
-        let mob_section_y = lang_y + 3.0 * lang_btn_h + 2.0 * gap_y + fs * 0.85;
+        let mob_section_y = lang_y + 3.0 * lang_btn_h + 2.0 * gap_y + u * 0.65;
         let mob_card_w = rect.w;
-        let mob_card_h = fs * 3.8;
+        let mob_card_h = u * 3.4;
         let mob_bg = Color::from_rgba(15, 23, 42, 180);
         draw_rectangle(rect.x, mob_section_y, mob_card_w, mob_card_h, mob_bg);
         draw_rectangle_lines(rect.x, mob_section_y, mob_card_w, mob_card_h, 1.0, Color::from_rgba(51, 65, 85, 150));
 
         // Піксельна іконка смартфона (без емодзі)
-        let phone_x = rect.x + 22.0;
-        let phone_y = mob_section_y + (mob_card_h - fs * 2.0) / 2.0;
-        let phone_w = fs * 1.15;
-        let phone_h = fs * 2.0;
+        let phone_x = rect.x + 18.0;
+        let phone_h = u * 1.85;
+        let phone_w = u * 1.05;
+        let phone_y = mob_section_y + (mob_card_h - phone_h) / 2.0;
         draw_rectangle(phone_x, phone_y, phone_w, phone_h, Color::from_rgba(30, 41, 59, 255));
         draw_rectangle_lines(phone_x, phone_y, phone_w, phone_h, 1.5, Color::from_rgba(56, 189, 248, 200));
         draw_rectangle(phone_x + 2.5, phone_y + 3.0, phone_w - 5.0, phone_h - 8.0, Color::from_rgba(15, 23, 42, 255));
         draw_circle(phone_x + phone_w / 2.0, phone_y + phone_h - 2.5, 1.0, Color::from_rgba(56, 189, 248, 240));
 
-        text(font, texts.mobile_mode, rect.x + 22.0 + phone_w + 16.0, mob_section_y + fs * 1.5, fs * 1.05, Color::from_rgba(241, 245, 249, 255));
-        text(font, texts.mobile_mode_desc, rect.x + 22.0 + phone_w + 16.0, mob_section_y + fs * 2.7, fs * 0.8, Color::from_rgba(148, 163, 184, 180));
+        text(font, texts.mobile_mode, rect.x + 18.0 + phone_w + 14.0, mob_section_y + u * 1.4, u * 1.0, Color::from_rgba(241, 245, 249, 255));
+        text(font, texts.mobile_mode_desc, rect.x + 18.0 + phone_w + 14.0, mob_section_y + u * 2.45, u * 0.78, Color::from_rgba(148, 163, 184, 180));
 
-        let mob_toggle_x = rect.x + mob_card_w - 75.0;
+        let mob_toggle_x = rect.x + mob_card_w - 72.0;
         let mob_toggle_y = mob_section_y + (mob_card_h - 26.0) / 2.0;
         let (mob_toggled, mob_val) = self.draw_modern_toggle(font, texts, mob_toggle_x, mob_toggle_y, settings.mobile_mode);
         if mob_toggled {
@@ -319,15 +322,18 @@ impl SettingsMenu {
             save_settings(settings);
         }
 
-        // Акуратний блок інформації про гру
-        let info_y = mob_section_y + mob_card_h + fs * 1.4;
-        let info_h = fs * 3.0;
+        // Компактний блок інформації про гру (гарантовано в межах rect)
+        let info_y = mob_section_y + mob_card_h + u * 0.65;
+        let info_h = (rect.y + rect.h - info_y).clamp(u * 1.8, u * 2.4);
         draw_rectangle(rect.x, info_y, rect.w, info_h, Color::from_rgba(15, 23, 42, 140));
         draw_rectangle_lines(rect.x, info_y, rect.w, info_h, 1.0, Color::from_rgba(51, 65, 85, 100));
 
         let ver_str = format!("Pixel Village  v{}", env!("CARGO_PKG_VERSION"));
-        text(font, &ver_str, rect.x + 20.0, info_y + fs * 1.35, fs * 0.95, Color::from_rgba(203, 213, 225, 220));
-        text(font, "pixel-village.online", rect.x + 20.0, info_y + fs * 2.35, fs * 0.75, Color::from_rgba(56, 189, 248, 200));
+        let info_ty = info_y + info_h * 0.65;
+        text(font, &ver_str, rect.x + 18.0, info_ty, u * 0.88, Color::from_rgba(203, 213, 225, 220));
+        let site_str = "pixel-village.online";
+        let site_w = measure_text(site_str, Some(font), (u * 0.82) as u16, 1.0).width;
+        text(font, site_str, rect.x + rect.w - site_w - 18.0, info_ty, u * 0.82, Color::from_rgba(56, 189, 248, 200));
     }
 
     /// Вкладка "Звук" (Музика та Ефекти)
