@@ -78,7 +78,7 @@ pub fn draw_tile(map: &Map, tx: i32, ty: i32, sx: f32, sy: f32, ts: f32, u: f32,
             rc(sx, sy, u, ((h >> 5) % 12) as f32 + 1.0, ((h >> 7) % 12) as f32 + 1.0, 2.0, 2.0, hx(0xf08fb0));
         }
     }
-    if bridge {
+    if bridge && (t == WATER || t == FORD) {
         rc(sx, sy, u, 0.0, 0.0, 16.0, 16.0, hx(0x9a6b3a));
         for y in [3.0, 8.0, 13.0] {
             rc(sx, sy, u, 0.0, y, 16.0, 1.0, hx(0x7a5230));

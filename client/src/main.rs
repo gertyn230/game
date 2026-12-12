@@ -2047,9 +2047,15 @@ async fn main() {
             draw_rectangle_lines(disconnect_btn_x, disconnect_btn_y, disconnect_btn_width, disconnect_btn_height, 2.0, hx(0xff6060));
 
             let disconnect_text = texts.disconnect;
-            let disconnect_text_w = text_w(&font, disconnect_text, fs * 0.75);
+            let mut disc_fs = fs * 0.75;
+            let mut disconnect_text_w = text_w(&font, disconnect_text, disc_fs);
+            let max_disc_w = disconnect_btn_width - 8.0;
+            if disconnect_text_w > max_disc_w && disconnect_text_w > 0.0 {
+                disc_fs *= max_disc_w / disconnect_text_w;
+                disconnect_text_w = text_w(&font, disconnect_text, disc_fs);
+            }
             text(&font, disconnect_text, disconnect_btn_x + (disconnect_btn_width - disconnect_text_w) / 2.0,
-                disconnect_btn_y + disconnect_btn_height * 0.7, fs * 0.75, WHITE);
+                disconnect_btn_y + disconnect_btn_height * 0.68, disc_fs, WHITE);
 
             let disconnect_clicked = (disconnect_hovered && is_mouse_button_pressed(MouseButton::Left))
                 || touches().iter().any(|t| (t.phase == TouchPhase::Started || t.phase == TouchPhase::Ended)
@@ -2138,21 +2144,21 @@ async fn main() {
                 let pill_h = fs * 1.85;
                 let pill_gap = 4.0;
                 let mobile_pills = [
-                    ("💬", texts.chat_label, Cmd::ChatToggle, 0x3b6998),
-                    ("🎒", texts.inventory, Cmd::Inventory, 0x7c4f24),
-                    ("🔨", texts.craft, Cmd::CraftMenu, 0x2e6b3e),
-                    ("🍴", texts.eat, Cmd::Eat, 0x6b5a3a),
-                    ("🥤", texts.drink, Cmd::Drink, 0x3a5a6b),
-                    ("⛏️", texts.dig, Cmd::Dig, 0x5a5040),
-                    ("⚙️", texts.menu, Cmd::Menu, 0x4a6fa5),
+                    (texts.chat_label, Cmd::ChatToggle, 0x3b6998),
+                    (texts.inventory, Cmd::Inventory, 0x7c4f24),
+                    (texts.craft, Cmd::CraftMenu, 0x2e6b3e),
+                    (texts.eat, Cmd::Eat, 0x6b5a3a),
+                    (texts.drink, Cmd::Drink, 0x3a5a6b),
+                    (texts.dig, Cmd::Dig, 0x5a5040),
+                    (texts.menu, Cmd::Menu, 0x4a6fa5),
                 ];
-                for (i, (icon, label, cmd, col)) in mobile_pills.iter().enumerate() {
+                for (i, (label, cmd, col)) in mobile_pills.iter().enumerate() {
                     let row = i / 2;
                     let col_idx = i % 2; // 0 = права колонка, 1 = ліва колонка
                     let bx = sw - pad - pill_w - col_idx as f32 * (pill_w + pill_gap);
                     let by = ar.y - (row as f32 + 1.0) * (pill_h + pill_gap);
                     let r = Rect::new(bx, by, pill_w, pill_h);
-                    ui.button(&font, r, &format!("{icon} {label}"), *cmd, true, *col, fs * 0.74);
+                    ui.button(&font, r, label, *cmd, true, *col, fs * 0.74);
                 }
             } else {
                 // ПК, Linux, macOS: чистий екран без зайвих наекранних кнопок дій!
