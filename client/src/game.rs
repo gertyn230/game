@@ -947,6 +947,39 @@ impl Game {
         if self.hp <= 0.0 {
             self.die(now, texts);
         }
+        // Якщо гравець опинився всередині заблокованого тайла (наприклад, відросло дерево чи метеоритний дощ) — виштовхуємо на найближчий вільний тайл
+        if self.blocked(self.x, self.y, true, now) {
+            let (cx, cy) = (self.x.floor() as i32, self.y.floor() as i32);
+            let mut best: Option<(i32, f32, f32)> = None;
+            for r in 1..=4i32 {
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        if dx.abs() != r && dy.abs() != r {
+                            continue;
+                        }
+                        let (nx, ny) = (cx + dx, cy + dy);
+                        let (px, py) = (nx as f32 + 0.5, ny as f32 + 0.5);
+                        if !self.blocked(px, py, true, now) {
+                            let d2 = dx * dx + dy * dy;
+                            if best.map(|b| d2 < b.0).unwrap_or(true) {
+                                best = Some((d2, px, py));
+                            }
+                        }
+                    }
+                }
+                if best.is_some() {
+                    break;
+                }
+            }
+            if let Some((_, px, py)) = best {
+                self.x = px;
+                self.y = py;
+            } else if !self.in_mine {
+                self.x = 64.5;
+                self.y = 64.5;
+                self.in_boat = false;
+            }
+        }
         // движение
         let dir = inp.dir;
         self.moving = dir != Vec2::ZERO;
