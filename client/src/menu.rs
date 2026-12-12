@@ -353,100 +353,129 @@ impl Menu {
 
     pub fn draw_loading(&mut self, font: &Font, _texts: &Texts) {
         let (sw, sh) = (screen_width(), screen_height());
-        let fs = (sw.min(sh) * 0.04).max(16.0);
+        let fs = (sw.min(sh) * 0.036).clamp(14.0, 26.0);
+        let t = get_time();
 
-        // Темний фон з градієнтом
-        clear_background(Color::from_rgba(29, 31, 27, 255));
+        // Глибокий нічний фон лісу
+        clear_background(Color::from_rgba(12, 18, 24, 255));
 
-        // Декоративний фон
-        for i in 0..20 {
-            let x = (i as f32 / 20.0) * sw;
-            let alpha = 0.02 + (get_time() * 0.3 + i as f64 * 0.5).sin().abs() * 0.03;
-            draw_rectangle(x, 0.0, sw / 20.0, sh, Color::from_rgba(236, 232, 220, (alpha * 255.0) as u8));
+        // М'який градієнт неба (горизонтальні піксельні смуги)
+        for i in 0..8 {
+            let y0 = (i as f32 / 8.0) * sh;
+            let h = sh / 8.0 + 1.0;
+            let lift = (i as f32 * 2.5) as u8;
+            draw_rectangle(0.0, y0, sw, h, Color::from_rgba(12 + lift / 2, 18 + lift, 26 + lift, 255));
         }
 
-        // Логотип/назва гри
-        let title_y = sh * 0.35;
-        let title = "Pixel Village";
+        // Зірки та світлячки
+        for i in 0..24 {
+            let fx = (((i * 197 + 31) % 1000) as f32 / 1000.0) * sw;
+            let fy = (((i * 313 + 73) % 720) as f32 / 1000.0) * sh + (t as f32 * 0.7 + i as f32).sin() * 4.0;
+            let pulse = (0.25 + 0.55 * ((t * 1.4 + i as f64 * 0.8).sin() * 0.5 + 0.5)) as f32;
+            let col = if i % 3 == 0 {
+                Color::from_rgba(56, 189, 248, (pulse * 170.0) as u8)
+            } else {
+                Color::from_rgba(110, 231, 183, (pulse * 150.0) as u8)
+            };
+            let sz = if i % 4 == 0 { 3.0 } else { 2.0 };
+            draw_rectangle(fx, fy, sz, sz, col);
+        }
+
+        // Силует піксельних пагорбів унизу
+        let hill_cols = [
+            Color::from_rgba(18, 32, 30, 255),
+            Color::from_rgba(24, 46, 38, 255),
+        ];
+        for (layer, col) in hill_cols.iter().enumerate() {
+            let base_y = sh * (0.80 + layer as f32 * 0.08);
+            let step = (sw / 18.0).max(24.0);
+            for j in 0..20 {
+                let x = j as f32 * step;
+                let offset = ((j * 7 + layer * 5) % 4) as f32 * (sh * 0.025);
+                draw_rectangle(x, base_y - offset, step + 1.0, sh - (base_y - offset), *col);
+            }
+        }
+
+        // Центральна картка завантаження
+        let card_w = (sw * 0.62).clamp(300.0, 560.0);
+        let card_h = (fs * 11.5).clamp(210.0, 320.0);
+        let card_x = (sw - card_w) / 2.0;
+        let card_y = (sh - card_h) / 2.0;
+
+        // Тінь + рамка картки
+        draw_rectangle(card_x + 5.0, card_y + 6.0, card_w, card_h, Color::from_rgba(0, 0, 0, 120));
+        draw_rectangle(card_x, card_y, card_w, card_h, Color::from_rgba(17, 25, 34, 235));
+        draw_rectangle_lines(card_x, card_y, card_w, card_h, 2.0, Color::from_rgba(56, 189, 248, 110));
+        draw_rectangle(card_x + 2.0, card_y + 2.0, card_w - 4.0, 3.0, Color::from_rgba(52, 211, 153, 180));
+
+        // Назва гри з піксельною тінню
+        let title = "PIXEL VILLAGE";
+        let title_fs = (fs * 2.05).clamp(26.0, 54.0) as u16;
+        let title_m = measure_text(title, Some(font), title_fs, 1.0);
+        let title_x = sw / 2.0 - title_m.width / 2.0;
+        let title_y = card_y + card_h * 0.30;
         draw_text_ex(
             title,
-            sw / 2.0 - measure_text(title, Some(font), (fs * 2.5) as u16, 1.0).width / 2.0,
+            title_x + 3.0,
+            title_y + 3.0,
+            TextParams { font: Some(font), font_size: title_fs, color: Color::from_rgba(0, 0, 0, 180), ..Default::default() },
+        );
+        draw_text_ex(
+            title,
+            title_x,
             title_y,
-            TextParams {
-                font: Some(font),
-                font_size: (fs * 2.5) as u16,
-                color: Color::from_rgba(236, 232, 220, 255),
-                ..Default::default()
-            },
+            TextParams { font: Some(font), font_size: title_fs, color: Color::from_rgba(248, 250, 252, 255), ..Default::default() },
         );
 
-        // Версія
+        // Бейдж версії
         let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let ver_fs = (fs * 0.78).max(12.0) as u16;
+        let ver_m = measure_text(&version, Some(font), ver_fs, 1.0);
+        let pill_w = ver_m.width + 20.0;
+        let pill_h = ver_fs as f32 * 1.55;
+        let pill_x = sw / 2.0 - pill_w / 2.0;
+        let pill_y = title_y + fs * 0.65;
+        draw_rectangle(pill_x, pill_y, pill_w, pill_h, Color::from_rgba(30, 58, 58, 220));
+        draw_rectangle_lines(pill_x, pill_y, pill_w, pill_h, 1.0, Color::from_rgba(52, 211, 153, 140));
         draw_text_ex(
             &version,
-            sw / 2.0 - measure_text(&version, Some(font), (fs * 0.9) as u16, 1.0).width / 2.0,
-            title_y + fs * 2.0,
-            TextParams {
-                font: Some(font),
-                font_size: (fs * 0.9) as u16,
-                color: Color::from_rgba(236, 232, 220, 180),
-                ..Default::default()
-            },
+            sw / 2.0 - ver_m.width / 2.0,
+            pill_y + pill_h * 0.72,
+            TextParams { font: Some(font), font_size: ver_fs, color: Color::from_rgba(110, 231, 183, 255), ..Default::default() },
         );
 
-        // Прогрес бар
-        let bar_y = sh * 0.6;
-        let bar_width = sw * 0.5;
-        let bar_height = 8.0;
-        let bar_x = (sw - bar_width) / 2.0;
+        // Прогрес-бар
+        let bar_w = card_w - 64.0;
+        let bar_h = 16.0;
+        let bar_x = card_x + 32.0;
+        let bar_y = card_y + card_h * 0.68;
+        let pct = self.loading_progress.clamp(0.0, 1.0);
 
-        // Фон прогрес бару
-        draw_rectangle(bar_x, bar_y, bar_width, bar_height, Color::from_rgba(67, 71, 62, 255));
+        draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(28, 38, 48, 255));
+        let fill_w = (bar_w - 4.0) * pct;
+        if fill_w > 1.0 {
+            draw_rectangle(bar_x + 2.0, bar_y + 2.0, fill_w, bar_h - 4.0, Color::from_rgba(16, 185, 129, 255));
+            draw_rectangle(bar_x + 2.0, bar_y + 2.0, fill_w, 4.0, Color::from_rgba(110, 231, 183, 220));
+        }
+        draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5, Color::from_rgba(71, 85, 105, 220));
 
-        // Прогрес
-        let progress_width = bar_width * self.loading_progress;
-        draw_rectangle(bar_x, bar_y, progress_width, bar_height, Color::from_rgba(42, 157, 143, 255));
-
-        // Відсоток
-        let percent_text = format!("{}%", (self.loading_progress * 100.0) as u32);
+        // Підпис статусу (ліворуч) та відсоток (праворуч) над баром
+        let info_fs = (fs * 0.82).max(13.0) as u16;
+        let dots = ".".repeat((t * 2.0) as usize % 4);
+        let msg = format!("{}{}", self.loading_message.trim_end_matches('.'), dots);
+        draw_text_ex(
+            &msg,
+            bar_x,
+            bar_y - 10.0,
+            TextParams { font: Some(font), font_size: info_fs, color: Color::from_rgba(203, 213, 225, 235), ..Default::default() },
+        );
+        let percent_text = format!("{}%", (pct * 100.0) as u32);
+        let pct_m = measure_text(&percent_text, Some(font), info_fs, 1.0);
         draw_text_ex(
             &percent_text,
-            sw / 2.0 - measure_text(&percent_text, Some(font), (fs * 0.8) as u16, 1.0).width / 2.0,
+            bar_x + bar_w - pct_m.width,
             bar_y - 10.0,
-            TextParams {
-                font: Some(font),
-                font_size: (fs * 0.8) as u16,
-                color: Color::from_rgba(236, 232, 220, 200),
-                ..Default::default()
-            },
-        );
-
-        // Повідомлення завантаження
-        draw_text_ex(
-            &self.loading_message,
-            sw / 2.0 - measure_text(&self.loading_message, Some(font), (fs * 1.1) as u16, 1.0).width / 2.0,
-            bar_y + bar_height + 30.0,
-            TextParams {
-                font: Some(font),
-                font_size: (fs * 1.1) as u16,
-                color: Color::from_rgba(236, 232, 220, 230),
-                ..Default::default()
-            },
-        );
-
-        // Анімований індикатор
-        let dots_count = ((get_time() * 2.0) as usize % 4) as usize;
-        let dots = ".".repeat(dots_count);
-        draw_text_ex(
-            &dots,
-            sw / 2.0 - measure_text(&dots, Some(font), (fs * 1.5) as u16, 1.0).width / 2.0,
-            bar_y + bar_height + 60.0,
-            TextParams {
-                font: Some(font),
-                font_size: (fs * 1.5) as u16,
-                color: Color::from_rgba(236, 232, 220, 150),
-                ..Default::default()
-            },
+            TextParams { font: Some(font), font_size: info_fs, color: Color::from_rgba(56, 189, 248, 255), ..Default::default() },
         );
     }
 
