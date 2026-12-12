@@ -1867,14 +1867,14 @@ async fn main() {
                     TargetKind::Node(kind, _, hp, max_hp) => {
                         let pips_str = (0..max_hp).map(|i| if i < hp { "●" } else { "○" }).collect::<Vec<_>>().join(" ");
                         let node_name = match kind {
-                            Kind::Tree => "🌲 Дерево",
-                            Kind::Rock => "🪨 Камінь",
-                            Kind::Bush => "🌿 Кущ",
-                            Kind::BerryBush => "🍓 Ягоди",
-                            Kind::CuOre => "⛏️ Мідь",
-                            Kind::FeOre => "⛏️ Залізо",
-                            Kind::AuOre => "⛏️ Золото",
-                            _ => "Ресурс",
+                            Kind::Tree => texts.target_tree,
+                            Kind::Rock => texts.target_rock,
+                            Kind::Bush => texts.target_bush,
+                            Kind::BerryBush => texts.target_berry,
+                            Kind::CuOre => texts.target_cu,
+                            Kind::FeOre => texts.target_fe,
+                            Kind::AuOre => texts.target_au,
+                            _ => texts.target_resource,
                         };
                         let badge = format!("{} [{}]", node_name, pips_str);
                         let bw = text_w(&font, &badge, fs * 0.75) + 12.0;
@@ -1883,14 +1883,14 @@ async fn main() {
                     }
                     TargetKind::Mob(kind, _, hp, dead) => {
                         let mob_name = match kind {
-                            MobKind::Wolf => "🐺 Вовк",
-                            MobKind::Bear => "🐻 Ведмідь",
-                            MobKind::Deer => "🦌 Олень",
-                            MobKind::Fox => "🦊 Лисиця",
-                            MobKind::Rabbit => "🐰 Кролик",
-                            MobKind::Pet => "🐶 Пес",
+                            MobKind::Wolf => texts.target_wolf,
+                            MobKind::Bear => texts.target_bear,
+                            MobKind::Deer => texts.target_deer,
+                            MobKind::Fox => texts.target_fox,
+                            MobKind::Rabbit => texts.target_rabbit,
+                            MobKind::Pet => texts.target_pet,
                         };
-                        let badge = if dead { format!("🍖 Туша {}", mob_name) } else { format!("{} (HP: {:.0})", mob_name, hp.max(0.0)) };
+                        let badge = if dead { format!("{} {}", texts.target_carcass, mob_name) } else { format!("{} (HP: {:.0})", mob_name, hp.max(0.0)) };
                         let bw = text_w(&font, &badge, fs * 0.75) + 12.0;
                         draw_rectangle(sx - bw / 2.0, sy - base_r - fs * 0.85, bw, fs * 1.1, ha(0x0a0f18, 0.85));
                         text_c(&font, &badge, sx, sy - base_r - fs * 0.1, fs * 0.75, WHITE);
@@ -2133,11 +2133,12 @@ async fn main() {
                 text_c(&font, texts.action, ar.x + ab / 2.0, ar.y + ab / 2.0 + fs * 0.35, fs * 1.0, WHITE);
                 ui.btns_push_circle(ar, Cmd::Act);
 
-                // Компактні плаваючі мобільні пігулки дій (вертикально праворуч)
-                let pill_w = ab * 0.75;
-                let pill_h = fs * 2.0;
+                // Компактні плаваючі мобільні пігулки дій (сітка 2x4 над кнопкою дії, щоб не налізати на мінікарту)
+                let pill_w = (ab * 0.68).max(fs * 5.2);
+                let pill_h = fs * 1.85;
+                let pill_gap = 4.0;
                 let mobile_pills = [
-                    ("💬", "Чат", Cmd::ChatToggle, 0x3b6998),
+                    ("💬", texts.chat_label, Cmd::ChatToggle, 0x3b6998),
                     ("🎒", texts.inventory, Cmd::Inventory, 0x7c4f24),
                     ("🔨", texts.craft, Cmd::CraftMenu, 0x2e6b3e),
                     ("🍴", texts.eat, Cmd::Eat, 0x6b5a3a),
@@ -2146,10 +2147,12 @@ async fn main() {
                     ("⚙️", texts.menu, Cmd::Menu, 0x4a6fa5),
                 ];
                 for (i, (icon, label, cmd, col)) in mobile_pills.iter().enumerate() {
-                    let bx = sw - pad - pill_w;
-                    let by = ar.y - (i as f32 + 1.0) * (pill_h + 5.0);
+                    let row = i / 2;
+                    let col_idx = i % 2; // 0 = права колонка, 1 = ліва колонка
+                    let bx = sw - pad - pill_w - col_idx as f32 * (pill_w + pill_gap);
+                    let by = ar.y - (row as f32 + 1.0) * (pill_h + pill_gap);
                     let r = Rect::new(bx, by, pill_w, pill_h);
-                    ui.button(&font, r, &format!("{icon} {label}"), *cmd, true, *col, fs * 0.78);
+                    ui.button(&font, r, &format!("{icon} {label}"), *cmd, true, *col, fs * 0.74);
                 }
             } else {
                 // ПК, Linux, macOS: чистий екран без зайвих наекранних кнопок дій!
@@ -2179,7 +2182,7 @@ async fn main() {
             let mut cy_msg = chat_base_y - if chat_open { line_h * 1.6 } else { 0.0 };
             for (sender, role, msg_text, _) in visible_msgs {
                 cy_msg -= line_h;
-                let tag = if role == "whisper" { "[ЛС] " } else { shared::role_tag(role) };
+                let tag = if role == "whisper" { texts.whisper_tag } else { shared::role_tag(role) };
                 let prefix = if tag.is_empty() { String::new() } else { tag.to_string() };
                 let sender_part = if role == "whisper" { format!("{} ", sender) } else { format!("{}: ", sender) };
                 let total_w = text_w(&font, &prefix, chat_fs) + text_w(&font, &sender_part, chat_fs) + text_w(&font, msg_text, chat_fs) + pad * 1.4;
@@ -2204,7 +2207,7 @@ async fn main() {
                 draw_rectangle_lines(chat_x, box_y, box_w, box_h, 1.5, ha(0x38bdf8, 0.85));
                 let cursor = if (now * 2.0) as u64 % 2 == 0 { "_" } else { "" };
                 let shown: String = if chat_input.is_empty() {
-                    format!("> {}...", "Введіть повідомлення")
+                    format!("> {}...", texts.chat_placeholder)
                 } else {
                     format!("> {}{}", chat_input, cursor)
                 };
@@ -2225,7 +2228,7 @@ async fn main() {
         }
         if is_mobile && vkb.open {
             if chat_open && !ui.menu {
-                draw_virtual_keyboard(&mut ui, &font, &vkb, "Chat", &chat_input, false, sw, sh, fs, now);
+                draw_virtual_keyboard(&mut ui, &font, &vkb, texts.chat_label, &chat_input, false, sw, sh, fs, now);
             } else if ui.menu && ui.tab == 5 && (acc_ui.active.is_none() || acc_ui.mode == 2) {
                 let (lbl, val, mask) = account_field_preview(&acc_ui);
                 draw_virtual_keyboard(&mut ui, &font, &vkb, lbl, val, mask, sw, sh, fs, now);
@@ -3139,15 +3142,15 @@ fn draw_menu(
                 draw_rectangle(q_box.x, q_box.y, q_box.w, q_box.h, ha(0x141715, 0.85));
                 draw_rectangle_lines(q_box.x, q_box.y, q_box.w, q_box.h, 1.5, hx(0x4a4f44));
                 let mut cy_q = q_box.y + fs * 1.3;
-                text(font, "🎁 Бонус дня та Квести", q_box.x + pad, cy_q, fs * 1.0, hx(0x38bdf8));
+                text(font, texts.daily_quests_title, q_box.x + pad, cy_q, fs * 1.0, hx(0x38bdf8));
                 if acc_ui.active.is_none() {
-                    text(font, "Увійдіть в акаунт для бонусів", q_box.x + pad, cy_q + fs * 1.6, fs * 0.85, ha(0xffffff, 0.6));
+                    text(font, texts.login_for_bonuses, q_box.x + pad, cy_q + fs * 1.6, fs * 0.85, ha(0xffffff, 0.6));
                 } else {
                     let can_daily = !daily_state.claimed_today;
                     let daily_lbl = if can_daily {
-                        format!("Забрати (+{} 🪙)", 15 + ((daily_state.streak % 7) + 1) * 5)
+                        format!("{} (+{} 🪙)", texts.claim_btn, 15 + ((daily_state.streak % 7) + 1) * 5)
                     } else {
-                        format!("Отримано (День {})", daily_state.streak.max(1))
+                        format!("{} ({} {})", texts.claimed_label, texts.day_label, daily_state.streak.max(1))
                     };
                     ui.button(
                         font,
@@ -3158,7 +3161,7 @@ fn draw_menu(
                         if can_daily { 0x2f7d36 } else { 0x334155 },
                         fs * 0.78,
                     );
-                    let q_names = ["Добути ресурси", "Зловити рибу", "Крафт / Ринок"];
+                    let q_names = [texts.quest_gather, texts.quest_fish, texts.quest_craft_market];
                     let q_rewards = [25, 35, 40];
                     for qi in 0..3 {
                         cy_q += fs * 1.9;
