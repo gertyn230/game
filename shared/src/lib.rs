@@ -185,6 +185,11 @@ pub enum ClientMsg {
         #[serde(default)]
         device_info: Option<DeviceInfo>,
     },
+    GoogleIdTokenLogin {
+        id_token: String,
+        #[serde(default)]
+        device_info: Option<DeviceInfo>,
+    },
     SaveAccount {
         gold: u32,
         score: u32,

@@ -62,6 +62,58 @@ struct VirtualKbState {
     symbols: bool,
 }
 
+static NATIVE_GOOGLE_RESULT: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_quad_1native_QuadNative_onGoogleSignInResult(
+    env: *mut macroquad::miniquad::native::android::ndk_sys::JNIEnv,
+    _: macroquad::miniquad::native::android::ndk_sys::jobject,
+    id_token: macroquad::miniquad::native::android::ndk_sys::jobject,
+    error: macroquad::miniquad::native::android::ndk_sys::jobject,
+) {
+    let res = if !id_token.is_null() {
+        let tok = macroquad::miniquad::native::android::ndk_utils::get_utf_str!(env, id_token);
+        Ok(tok)
+    } else if !error.is_null() {
+        let err = macroquad::miniquad::native::android::ndk_utils::get_utf_str!(env, error);
+        Err(err)
+    } else {
+        Err("Google Sign-In cancelled".to_string())
+    };
+    if let Ok(mut guard) = NATIVE_GOOGLE_RESULT.lock() {
+        *guard = Some(res);
+    }
+}
+
+fn start_native_google_sign_in() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        unsafe {
+            let env = macroquad::miniquad::native::android::attach_jni_env();
+            let activity = macroquad::miniquad::native::android::ACTIVITY;
+            if !env.is_null() && !activity.is_null() {
+                macroquad::miniquad::native::android::ndk_utils::call_void_method!(
+                    env,
+                    activity,
+                    "startGoogleSignIn",
+                    "()V"
+                );
+                if (**env).ExceptionCheck.unwrap()(env) != 0 {
+                    (**env).ExceptionClear.unwrap()(env);
+                    return false;
+                }
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
+    }
+}
+
 const PLAYER_COLORS: [u32; 5] = [0xd94f4f, 0x4a6fa5, 0xc9a227, 0x8e5bb5, 0x2a9d8f];
 const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -408,6 +460,24 @@ async fn main() {
         let ring_r = base * 0.09;
         let mut out: Vec<ClientMsg> = vec![];
         let mut cmds: Vec<Cmd> = vec![];
+
+        // Опитування результату нативного Google Sign-In на Android
+        if let Ok(mut guard) = NATIVE_GOOGLE_RESULT.lock() {
+            if let Some(res) = guard.take() {
+                match res {
+                    Ok(id_token) => {
+                        acc_ui.status = Some("Авторизація Google...".to_string());
+                        net.send(ClientMsg::GoogleIdTokenLogin {
+                            id_token,
+                            device_info: Some(DeviceInfo::detect()),
+                        });
+                    }
+                    Err(err) => {
+                        acc_ui.status = Some(format!("Помилка: {}", err));
+                    }
+                }
+            }
+        }
 
         // ---------- мережа (пакети обробляються завжди, зокрема для входу в головному меню) ----------
         while let Ok(ev) = net.in_rx.try_recv() {
@@ -1321,10 +1391,14 @@ async fn main() {
                     acc_ui.status = None;
                 }
                 Cmd::AccountGoogleLogin => {
-                    open_url("https://pixel-village.online/cabinet");
-                    acc_ui.mode = 3;
-                    acc_ui.active_field = 4;
-                    acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
+                    if start_native_google_sign_in() {
+                        acc_ui.status = Some("Google Sign-In...".to_string());
+                    } else {
+                        open_url("https://pixel-village.online/cabinet");
+                        acc_ui.mode = 3;
+                        acc_ui.active_field = 4;
+                        acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
+                    }
                 }
                 Cmd::AccountCodeSubmit => {
                     let clean_code = acc_ui.code.trim();
@@ -2320,10 +2394,14 @@ fn handle_account_cmd(c: Cmd, acc_ui: &mut AccountUiState, net: &Net, g: &mut Ga
             None
         }
         Cmd::AccountGoogleLogin => {
-            open_url("https://pixel-village.online/cabinet");
-            acc_ui.mode = 3;
-            acc_ui.active_field = 4;
-            acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
+            if start_native_google_sign_in() {
+                acc_ui.status = Some("Google Sign-In...".to_string());
+            } else {
+                open_url("https://pixel-village.online/cabinet");
+                acc_ui.mode = 3;
+                acc_ui.active_field = 4;
+                acc_ui.status = Some("Відкрито кабінет у браузері. Увійдіть через Google та введіть 6-значний код:".to_string());
+            }
             None
         }
         Cmd::AccountCodeSubmit => {

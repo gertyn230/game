@@ -347,6 +347,128 @@ async fn verify_firebase_id_token(
     Ok((email, sub.to_string()))
 }
 
+async fn verify_google_oauth_id_token(
+    app: &App,
+    id_token: &str,
+) -> Result<(String, String, Option<String>), String> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use rsa::{pkcs1v15::{Signature as RsaSignature, VerifyingKey}, signature::Verifier, BigUint, RsaPublicKey};
+    use sha2::Sha256;
+
+    let parts: Vec<&str> = id_token.trim().split('.').collect();
+    if parts.len() != 3 {
+        return Err("Некоректний формат Google-токена".to_string());
+    }
+
+    let header_bytes = URL_SAFE_NO_PAD
+        .decode(parts[0])
+        .map_err(|_| "Помилка декодування заголовка токена".to_string())?;
+    let header_json: serde_json::Value = serde_json::from_slice(&header_bytes)
+        .map_err(|_| "Невірний JSON заголовка токена".to_string())?;
+
+    let alg = header_json.get("alg").and_then(|v| v.as_str()).unwrap_or("");
+    let kid = header_json.get("kid").and_then(|v| v.as_str()).unwrap_or("");
+    if alg != "RS256" || kid.is_empty() {
+        return Err("Непідтримуваний алгоритм підпису токена".to_string());
+    }
+
+    let keys = {
+        let cached = app.jwks_cache.lock().await.clone();
+        if let Some(c) = cached.filter(|c| c.fetched_at.elapsed().as_secs() < 3600 && c.keys.contains_key(kid)) {
+            c.keys
+        } else {
+            let resp = app
+                .http
+                .get("https://www.googleapis.com/oauth2/v3/certs")
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await
+                .map_err(|e| format!("Не вдалося перевірити Google-токен: {}", e))?;
+
+            let jwks: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|_| "Невірна відповідь сервісу ключів Google".to_string())?;
+
+            let mut map = app.jwks_cache.lock().await.as_ref().map(|c| c.keys.clone()).unwrap_or_default();
+            if let Some(arr) = jwks.get("keys").and_then(|k| k.as_array()) {
+                for key in arr {
+                    if let (Some(k_id), Some(n_str), Some(e_str)) = (
+                        key.get("kid").and_then(|v| v.as_str()),
+                        key.get("n").and_then(|v| v.as_str()),
+                        key.get("e").and_then(|v| v.as_str()),
+                    ) {
+                        if let (Ok(n), Ok(e)) = (URL_SAFE_NO_PAD.decode(n_str), URL_SAFE_NO_PAD.decode(e_str)) {
+                            map.insert(k_id.to_string(), (n, e));
+                        }
+                    }
+                }
+            }
+
+            let mut guard = app.jwks_cache.lock().await;
+            *guard = Some(CachedJwks {
+                keys: map.clone(),
+                fetched_at: Instant::now(),
+            });
+            map
+        }
+    };
+
+    let (n_bytes, e_bytes) = keys
+        .get(kid)
+        .ok_or_else(|| "Публічний ключ Google не знайдено".to_string())?;
+
+    let pub_key = RsaPublicKey::new(
+        BigUint::from_bytes_be(n_bytes),
+        BigUint::from_bytes_be(e_bytes),
+    )
+    .map_err(|_| "Некоректний RSA-ключ Google".to_string())?;
+
+    let sig_bytes = URL_SAFE_NO_PAD
+        .decode(parts[2])
+        .map_err(|_| "Помилка декодування підпису токена".to_string())?;
+    let signature = RsaSignature::try_from(sig_bytes.as_slice())
+        .map_err(|_| "Невірний формат підпису токена".to_string())?;
+
+    let signed_msg = format!("{}.{}", parts[0], parts[1]);
+    VerifyingKey::<Sha256>::new(pub_key)
+        .verify(signed_msg.as_bytes(), &signature)
+        .map_err(|_| "Недійсний підпис Google-токена".to_string())?;
+
+    let payload_bytes = URL_SAFE_NO_PAD
+        .decode(parts[1])
+        .map_err(|_| "Помилка декодування даних токена".to_string())?;
+    let claims: serde_json::Value = serde_json::from_slice(&payload_bytes)
+        .map_err(|_| "Невірний JSON токена".to_string())?;
+
+    let aud = claims.get("aud").and_then(|v| v.as_str()).unwrap_or("");
+    let iss = claims.get("iss").and_then(|v| v.as_str()).unwrap_or("");
+    let exp = claims.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
+    let email_verified = claims.get("email_verified").and_then(|v| v.as_bool()).unwrap_or(false);
+    let now = chrono::Utc::now().timestamp();
+
+    let expected_aud = std::env::var("GOOGLE_WEB_CLIENT_ID").unwrap_or_default();
+    let aud_ok = if !expected_aud.trim().is_empty() {
+        aud == expected_aud.trim()
+    } else {
+        aud.starts_with("429964932854-") && aud.ends_with(".apps.googleusercontent.com")
+    };
+    let iss_ok = iss == "https://accounts.google.com" || iss == "accounts.google.com";
+
+    if !aud_ok || !iss_ok || !email_verified || exp <= now {
+        return Err("Google-токен прострочений або недійсний".to_string());
+    }
+
+    let sub = claims.get("sub").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let email = claims.get("email").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+    let name = claims.get("name").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if sub.is_empty() || email.is_empty() {
+        return Err("У Google-токені відсутній email або UID".to_string());
+    }
+
+    Ok((email, sub.to_string(), name))
+}
+
 async fn record_failed_auth(app: &App, client_ip: &str) {
     let mut w = app.world.lock().await;
     let entry = w.failed_auth_attempts.entry(client_ip.to_string()).or_insert((0, Instant::now()));
@@ -1587,6 +1709,45 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             }
             drop(w);
             let res = db::login_with_code(&app.db, &code).await;
+            let mut w = app.world.lock().await;
+            match res {
+                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
+                Err(reason) => {
+                    if let Some(c) = w.players.get(&id) {
+                        reply(c, &ServerMsg::AuthFailed { reason });
+                    }
+                }
+            }
+        }
+        ClientMsg::GoogleIdTokenLogin { id_token, device_info } => {
+            let client_ip = w.players.get(&id).map(|c| c.ip.clone()).unwrap_or_default();
+            if w.auth_rate_limit.len() > 2000 {
+                w.auth_rate_limit.retain(|_, (_, t)| t.elapsed().as_secs() <= 120);
+            }
+            let entry = w.auth_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
+            if entry.1.elapsed().as_secs() > 120 {
+                entry.0 = 0;
+                entry.1 = Instant::now();
+            }
+            entry.0 += 1;
+            if entry.0 > 5 {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::AuthFailed { reason: "Забагато спроб. Зачекайте 2 хвилини".to_string() });
+                }
+                return;
+            }
+            drop(w);
+            let verified = match verify_google_oauth_id_token(&app, &id_token).await {
+                Ok(res) => Ok(res),
+                Err(_) => verify_firebase_id_token(&app, &id_token).await.map(|(e, s)| (e, s, None)),
+            };
+            let res = match verified {
+                Ok((email, sub, name_opt)) => {
+                    let username = name_opt.unwrap_or_else(|| email.split('@').next().unwrap_or("Player").to_string());
+                    db::google_login_account(&app.db, &email, &username, &sub).await
+                }
+                Err(reason) => Err(reason),
+            };
             let mut w = app.world.lock().await;
             match res {
                 Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
