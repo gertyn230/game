@@ -2395,7 +2395,7 @@ async function refreshWorldEvent() {
       var m = Math.floor((d.secs_left || 0) / 60);
       var s = (d.secs_left || 0) % 60;
       statuses.forEach(function(st) {
-        st.innerHTML = '<span style="color:#fbbf24;font-weight:700">🔥 Активний: ' + d.title + ' (' + m + ':' + String(s).padStart(2, '0') + ')</span>';
+        st.innerHTML = '<span style="color:#fbbf24;font-weight:700">🔥 Активний: ' + escapeHtml(d.title) + ' (' + m + ':' + String(s).padStart(2, '0') + ')</span>';
       });
       btns.forEach(function(btn) { btn.style.display = 'inline-block'; });
     } else {

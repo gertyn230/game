@@ -66,6 +66,8 @@ struct Conn {
     fish: u32,
     device: Option<DeviceInfo>,
     account_email: Option<String>,
+    account_gold: u32,
+    last_quest_at: Option<Instant>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -133,11 +135,13 @@ struct StaffAuth {
 
 fn get_client_ip(headers: &HeaderMap) -> String {
     headers
-        .get("x-real-ip")
+        .get("cf-connecting-ip")
+        .or_else(|| headers.get("x-real-ip"))
         .or_else(|| headers.get("x-forwarded-for"))
         .and_then(|h| h.to_str().ok())
         .and_then(|s| s.split(',').next())
         .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
@@ -1055,6 +1059,8 @@ async fn client_loop(socket: WebSocket, app: App, client_ip: String) {
                 fish: 0,
                 device: None,
                 account_email: None,
+                account_gold: 0,
+                last_quest_at: None,
             },
         );
         let dead: Vec<(u32, u32)> = w
@@ -1214,6 +1220,7 @@ fn apply_authenticated_account(
     }
     if let Some(c) = w.players.get_mut(&id) {
         c.account_email = Some(email.clone());
+        c.account_gold = account.gold;
         c.state.name = account.username.clone();
         c.state.role = account.role.clone();
         c.score = account.score;
@@ -1552,20 +1559,32 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 }
             }
         }
-        ClientMsg::GoogleLogin { email, username, firebase_uid, device_info } => {
-            drop(w);
-            let res = db::google_login_account(&app.db, &email, &username, &firebase_uid).await;
-            let mut w = app.world.lock().await;
-            match res {
-                Ok(account) => apply_authenticated_account(&mut w, &app.db, id, account, device_info),
-                Err(reason) => {
-                    if let Some(c) = w.players.get(&id) {
-                        reply(c, &ServerMsg::AuthFailed { reason });
-                    }
-                }
+        ClientMsg::GoogleLogin { .. } => {
+            // Direct WebSocket GoogleLogin without a verified Firebase JWT is disabled to prevent impersonation.
+            if let Some(c) = w.players.get(&id) {
+                reply(c, &ServerMsg::AuthFailed {
+                    reason: "Увійдіть через Google на сайті pixel-village.online/cabinet та використайте 6-значний код".to_string(),
+                });
             }
         }
         ClientMsg::CodeLogin { code, device_info } => {
+            // Rate limit: max 5 code login attempts per 2 minutes per IP
+            let client_ip = w.players.get(&id).map(|c| c.ip.clone()).unwrap_or_default();
+            if w.auth_rate_limit.len() > 2000 {
+                w.auth_rate_limit.retain(|_, (_, t)| t.elapsed().as_secs() <= 120);
+            }
+            let entry = w.auth_rate_limit.entry(client_ip).or_insert((0, Instant::now()));
+            if entry.1.elapsed().as_secs() > 120 {
+                entry.0 = 0;
+                entry.1 = Instant::now();
+            }
+            entry.0 += 1;
+            if entry.0 > 5 {
+                if let Some(c) = w.players.get(&id) {
+                    reply(c, &ServerMsg::AuthFailed { reason: "Забагато спроб. Зачекайте 2 хвилини".to_string() });
+                }
+                return;
+            }
             drop(w);
             let res = db::login_with_code(&app.db, &code).await;
             let mut w = app.world.lock().await;
@@ -1581,14 +1600,39 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
         ClientMsg::SaveAccount { gold, score, fish, big_fish, inventory, tools, houses, x, y } => {
             let email_opt = w.players.get(&id).and_then(|c| c.account_email.clone());
             if let Some(email) = email_opt {
-                if let Some(c) = w.players.get_mut(&id) {
-                    c.score = score.min(100_000);
-                    c.big = if big_fish.is_finite() { big_fish.clamp(0.0, 50.0) } else { 0.0 };
-                    c.fish = fish.min(5_000);
-                }
+                let clean_score = score.min(100_000);
+                let clean_big = if big_fish.is_finite() { big_fish.clamp(0.0, 50.0) } else { 0.0 };
+                let clean_fish = fish.min(5_000);
+                let clean_houses = houses.min(500);
+                let clean_x = if x.is_finite() { x.clamp(0.0, WORLD_SIZE) } else { 20.5 };
+                let clean_y = if y.is_finite() { y.clamp(0.0, WORLD_SIZE) } else { 20.5 };
+                let clean_inv: Vec<u32> = inventory.into_iter().take(32).map(|v| v.min(9_999)).collect();
+                let clean_tools: Vec<i32> = tools.into_iter().take(20).map(|v| v.clamp(-1, 500)).collect();
+                let clean_gold = if let Some(c) = w.players.get_mut(&id) {
+                    c.score = clean_score;
+                    c.big = clean_big;
+                    c.fish = clean_fish;
+                    let capped = gold.min(c.account_gold.saturating_add(5_000));
+                    c.account_gold = capped;
+                    capped
+                } else {
+                    return;
+                };
                 let db_pool = app.db.clone();
                 tokio::spawn(async move {
-                    let _ = db::save_account_data(&db_pool, &email, gold, score, fish, big_fish, &inventory, &tools, houses, x, y).await;
+                    let _ = db::save_account_data(
+                        &db_pool,
+                        &email,
+                        clean_gold,
+                        clean_score,
+                        clean_fish,
+                        clean_big,
+                        &clean_inv,
+                        &clean_tools,
+                        clean_houses,
+                        clean_x,
+                        clean_y,
+                    ).await;
                 });
             }
         }
@@ -1803,10 +1847,17 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
             }
         }
         ClientMsg::QuestProgress { kind, amount } => {
-            let Some(email) = w.players.get(&id).and_then(|c| c.account_email.clone()) else {
+            let Some(c) = w.players.get_mut(&id) else { return };
+            let Some(email) = c.account_email.clone() else {
                 return;
             };
-            let amount = amount.min(10);
+            if let Some(prev) = c.last_quest_at {
+                if prev.elapsed().as_millis() < 500 {
+                    return;
+                }
+            }
+            c.last_quest_at = Some(Instant::now());
+            let amount = amount.min(5);
             drop(w);
             if let Ok(state) = db::add_quest_progress(&app.db, &email, kind, amount).await {
                 let w = app.world.lock().await;
@@ -2424,6 +2475,9 @@ struct ApiSetRoleReq {
 
 async fn check_auth_rate_limit(app: &App, client_ip: &str) -> bool {
     let mut w = app.world.lock().await;
+    if w.auth_rate_limit.len() > 2000 {
+        w.auth_rate_limit.retain(|_, (_, t)| t.elapsed().as_secs() <= 120);
+    }
     let entry = w.auth_rate_limit.entry(client_ip.to_string()).or_insert((0, Instant::now()));
     if entry.1.elapsed().as_secs() > 120 {
         entry.0 = 0;
@@ -2753,8 +2807,16 @@ struct ApiCodeLoginReq {
 
 async fn api_account_code_login(
     State(app): State<App>,
+    headers: HeaderMap,
     Json(payload): Json<ApiCodeLoginReq>,
 ) -> Response {
+    let client_ip = get_client_ip(&headers);
+    if !check_auth_rate_limit(&app, &client_ip).await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "success": false, "error": "Забагато спроб. Зачекайте 2 хвилини" })),
+        ).into_response();
+    }
     match db::login_with_code(&app.db, &payload.code).await {
         Ok(account) => {
             let session_token = db::create_session(&app.db, &account.email).await.unwrap_or_default();
