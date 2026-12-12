@@ -27,15 +27,21 @@ android {
     }
 
     signingConfigs {
-        debug {
-            // Uses ~/.android/debug.keystore (restored in CI from ANDROID_KEYSTORE_B64)
+        release {
+            def ks = file("${System.getProperty('user.home')}/.android/debug.keystore")
+            if (ks.exists()) {
+                storeFile ks
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig file("${System.getProperty('user.home')}/.android/debug.keystore").exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 
