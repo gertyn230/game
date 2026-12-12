@@ -99,6 +99,10 @@ jobs:
           PV_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '1.13.2' }}
           GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          if [ -f ~/.android/debug.keystore ]; then
+            export PV_KEY_ALIAS=$(keytool -list -keystore ~/.android/debug.keystore -storepass android 2>/dev/null | grep "PrivateKeyEntry" | head -n 1 | cut -d',' -f1)
+            echo "Detected keystore alias: $PV_KEY_ALIAS"
+          fi
           cd android
           gradle assembleRelease --no-daemon
 

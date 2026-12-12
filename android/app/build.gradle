@@ -6,6 +6,8 @@ def pvVersionCode = (project.findProperty('PV_VERSION_CODE') ?: System.getenv('P
 def pvVersionName = (project.findProperty('PV_VERSION_NAME') ?: System.getenv('PV_VERSION_NAME') ?: '1.13.2') as String
 def googleWebClientId = (project.findProperty('GOOGLE_WEB_CLIENT_ID') ?: System.getenv('GOOGLE_WEB_CLIENT_ID') ?: '') as String
 
+def pvKeyAlias = (project.findProperty('PV_KEY_ALIAS') ?: System.getenv('PV_KEY_ALIAS') ?: 'androiddebugkey') as String
+
 android {
     namespace 'com.gertyn.pixelvillage'
     compileSdk 35
@@ -32,7 +34,7 @@ android {
             if (ks.exists()) {
                 storeFile ks
                 storePassword "android"
-                keyAlias "androiddebugkey"
+                keyAlias pvKeyAlias
                 keyPassword "android"
             }
         }
