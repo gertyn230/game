@@ -570,6 +570,7 @@ async fn main() {
                     let auto_started = if w.active_event.is_none()
                         && !w.players.is_empty()
                         && last_auto_event.elapsed().as_secs() >= AUTO_EVENT_INTERVAL_SECS
+                        && is_weekend_or_holiday()
                     {
                         let kind = EVENT_KINDS[auto_event_idx % EVENT_KINDS.len()];
                         auto_event_idx = auto_event_idx.wrapping_add(1);
@@ -3411,6 +3412,31 @@ async fn api_get_event(State(app): State<App>) -> Response {
 struct EventStartReq {
     kind: String,
     minutes: Option<u64>,
+}
+
+fn is_weekend_or_holiday() -> bool {
+    use chrono::Datelike;
+    // Використовуємо київський час (UTC+2)
+    let now = chrono::Utc::now() + chrono::Duration::hours(2);
+    if matches!(now.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun) {
+        return true;
+    }
+    matches!(
+        (now.month(), now.day()),
+        (1, 1)   // Новий рік
+        | (1, 7) // Різдво (юліанське)
+        | (2, 14) // День закоханих
+        | (3, 8)  // 8 Березня
+        | (5, 1)  // День праці
+        | (5, 8)  // День пам'яті та перемоги
+        | (6, 28) // День Конституції України
+        | (8, 24) // День Незалежності України
+        | (10, 1) // День захисників і захисниць
+        | (10, 31)// Гелловін
+        | (12, 6) // День Святого Миколая / ЗСУ
+        | (12, 25)// Різдво
+        | (12, 31)// Передноворіччя
+    )
 }
 
 fn event_title_for_kind(kind: &str) -> Option<&'static str> {
