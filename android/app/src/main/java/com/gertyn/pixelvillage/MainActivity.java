@@ -37,7 +37,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private class QuadSurfaceView extends SurfaceView {
         public QuadSurfaceView(Context context) {
             super(context);
-            getHolder().addCallback(this);
+            getHolder().addCallback(MainActivity.this);
             setFocusable(true);
             setFocusableInTouchMode(true);
         }
