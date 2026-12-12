@@ -63,6 +63,13 @@ pub enum Cmd {
     // Щоденний бонус і квести
     ClaimDaily,
     ClaimQuest(u8),
+    // Вбудована мобільна клавіатура для вводу тексту (Android / Mobile Mode)
+    KbChar(char),
+    KbBackspace,
+    KbShift,
+    KbSymbols,
+    KbDone,
+    KbPaste,
 }
 
 pub struct Btn {

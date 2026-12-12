@@ -55,6 +55,13 @@ pub struct AccountUiState {
     pub status: Option<String>,
 }
 
+#[derive(Default, Clone)]
+struct VirtualKbState {
+    open: bool,
+    shift: bool,
+    symbols: bool,
+}
+
 const PLAYER_COLORS: [u32; 5] = [0xd94f4f, 0x4a6fa5, 0xc9a227, 0x8e5bb5, 0x2a9d8f];
 const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -362,6 +369,7 @@ async fn main() {
         acc_ui.username = creds.username;
     }
     let mut main_menu_account_open = false;
+    let mut vkb = VirtualKbState::default();
     let mut step_timer = 0.0f32;
 
     loop {
@@ -675,16 +683,47 @@ async fn main() {
 
                 // Виконання команд акаунту
                 for c in cmds.drain(..) {
-                    if let Some(start_game) = handle_account_cmd(c, &mut acc_ui, &net, &mut g, now) {
-                        if start_game {
-                            if acc_ui.active.is_some() {
-                                game_state.in_game = true;
-                                game_state.menu.state = MenuState::InGame;
-                                ui.menu = false;
-                                main_menu_account_open = false;
+                    match c {
+                        Cmd::KbChar(ch) => {
+                            let actual = if vkb.shift && ch.is_ascii_alphabetic() {
+                                ch.to_ascii_uppercase()
+                            } else {
+                                ch
+                            };
+                            apply_vkb_char_to_account(&mut acc_ui, actual);
+                        }
+                        Cmd::KbBackspace => apply_vkb_backspace_to_account(&mut acc_ui),
+                        Cmd::KbShift => vkb.shift = !vkb.shift,
+                        Cmd::KbSymbols => vkb.symbols = !vkb.symbols,
+                        Cmd::KbDone => {
+                            vkb.open = false;
+                            macroquad::miniquad::window::show_keyboard(false);
+                        }
+                        Cmd::KbPaste => apply_vkb_paste_to_account(&mut acc_ui),
+                        other => {
+                            if is_mobile {
+                                match other {
+                                    Cmd::AccountField(_) => vkb.open = true,
+                                    Cmd::AccountSubmit | Cmd::AccountCodeSubmit | Cmd::AccountGoogleLogin => {
+                                        vkb.open = false;
+                                    }
+                                    _ => {}
+                                }
                             }
-                        } else {
-                            main_menu_account_open = false;
+                            if let Some(start_game) = handle_account_cmd(other, &mut acc_ui, &net, &mut g, now) {
+                                vkb.open = false;
+                                macroquad::miniquad::window::show_keyboard(false);
+                                if start_game {
+                                    if acc_ui.active.is_some() {
+                                        game_state.in_game = true;
+                                        game_state.menu.state = MenuState::InGame;
+                                        ui.menu = false;
+                                        main_menu_account_open = false;
+                                    }
+                                } else {
+                                    main_menu_account_open = false;
+                                }
+                            }
                         }
                     }
                 }
@@ -706,8 +745,18 @@ async fn main() {
                     now,
                     true,
                 );
+                if is_mobile && vkb.open && acc_ui.active.is_none() {
+                    let (lbl, val, mask) = account_field_preview(&acc_ui);
+                    draw_virtual_keyboard(&mut ui, &font, &vkb, lbl, val, mask, sw, sh, fs, now);
+                } else if is_mobile && vkb.open && acc_ui.mode == 2 {
+                    let (lbl, val, mask) = account_field_preview(&acc_ui);
+                    draw_virtual_keyboard(&mut ui, &font, &vkb, lbl, val, mask, sw, sh, fs, now);
+                }
+                ui.finish();
                 if modal_closed || is_key_pressed(KeyCode::Escape) {
                     main_menu_account_open = false;
+                    vkb.open = false;
+                    macroquad::miniquad::window::show_keyboard(false);
                 }
             }
 
@@ -1256,6 +1305,9 @@ async fn main() {
                 Cmd::Act => {}
                 Cmd::AccountField(f) => {
                     acc_ui.active_field = f;
+                    if is_mobile {
+                        vkb.open = true;
+                    }
                     macroquad::miniquad::window::show_keyboard(true);
                 }
                 Cmd::AccountSwitchModeTab(m) => {
@@ -1409,6 +1461,9 @@ async fn main() {
                 }
                 Cmd::ChatToggle => {
                     chat_open = !chat_open;
+                    if is_mobile {
+                        vkb.open = chat_open;
+                    }
                     macroquad::miniquad::window::show_keyboard(chat_open);
                     if !chat_open {
                         chat_input.clear();
@@ -1421,10 +1476,51 @@ async fn main() {
                     }
                     chat_input.clear();
                     chat_open = false;
+                    vkb.open = false;
                     macroquad::miniquad::window::show_keyboard(false);
                 }
                 Cmd::ClaimDaily => out.push(ClientMsg::ClaimDaily),
                 Cmd::ClaimQuest(idx) => out.push(ClientMsg::ClaimQuest { idx }),
+                Cmd::KbChar(ch) => {
+                    let actual = if vkb.shift && ch.is_ascii_alphabetic() {
+                        ch.to_ascii_uppercase()
+                    } else {
+                        ch
+                    };
+                    if chat_open {
+                        if chat_input.chars().count() < 120 {
+                            chat_input.push(actual);
+                        }
+                    } else if ui.menu && ui.tab == 5 {
+                        apply_vkb_char_to_account(&mut acc_ui, actual);
+                    }
+                }
+                Cmd::KbBackspace => {
+                    if chat_open {
+                        chat_input.pop();
+                    } else if ui.menu && ui.tab == 5 {
+                        apply_vkb_backspace_to_account(&mut acc_ui);
+                    }
+                }
+                Cmd::KbShift => vkb.shift = !vkb.shift,
+                Cmd::KbSymbols => vkb.symbols = !vkb.symbols,
+                Cmd::KbDone => {
+                    vkb.open = false;
+                    macroquad::miniquad::window::show_keyboard(false);
+                }
+                Cmd::KbPaste => {
+                    if chat_open {
+                        if let Some(txt) = macroquad::miniquad::window::clipboard_get() {
+                            for c in txt.trim().chars() {
+                                if !c.is_control() && chat_input.chars().count() < 120 {
+                                    chat_input.push(c);
+                                }
+                            }
+                        }
+                    } else if ui.menu && ui.tab == 5 {
+                        apply_vkb_paste_to_account(&mut acc_ui);
+                    }
+                }
             }
         }
 
@@ -2049,6 +2145,14 @@ async fn main() {
             draw_circle_lines(origin.x, origin.y, ring_r, 3.0, ha(0xffffff, 0.55));
             let v = (cur - origin).clamp_length_max(ring_r);
             draw_circle(origin.x + v.x, origin.y + v.y, ring_r * 0.42, ha(0xffffff, 0.35));
+        }
+        if is_mobile && vkb.open {
+            if chat_open && !ui.menu {
+                draw_virtual_keyboard(&mut ui, &font, &vkb, "Chat", &chat_input, false, sw, sh, fs, now);
+            } else if ui.menu && ui.tab == 5 && (acc_ui.active.is_none() || acc_ui.mode == 2) {
+                let (lbl, val, mask) = account_field_preview(&acc_ui);
+                draw_virtual_keyboard(&mut ui, &font, &vkb, lbl, val, mask, sw, sh, fs, now);
+            }
         }
         ui.finish();
 
@@ -3412,4 +3516,172 @@ fn draw_name_modal(ui: &mut Ui, font: &Font, buf: &str, lang: usize, sw: f32, sh
     ui.button(font, Rect::new(x0 + lw + 8.0, y, sp, kh), texts.space, Cmd::Space, true, 0x3d4238, fs);
     ui.button(font, Rect::new(x0 + lw + sp + 16.0, y, bw, kh), texts.delete_key, Cmd::Back, true, 0x8a3b2e, fs);
     ui.button(font, Rect::new(x0 + lw + sp + bw + 24.0, y, ow, kh), texts.done, Cmd::NameOk, !buf.trim().is_empty(), 0x2f7d36, fs);
+}
+
+fn apply_vkb_char_to_account(acc_ui: &mut AccountUiState, c: char) {
+    if c.is_control() {
+        return;
+    }
+    match acc_ui.active_field {
+        0 => if acc_ui.email.chars().count() < 64 { acc_ui.email.push(c); },
+        1 => if acc_ui.password.chars().count() < 32 { acc_ui.password.push(c); },
+        2 => if acc_ui.username.chars().count() < 20 { acc_ui.username.push(c); },
+        3 => if acc_ui.new_password.chars().count() < 32 { acc_ui.new_password.push(c); },
+        4 => if acc_ui.code.chars().count() < 8 && (c.is_ascii_digit() || c.is_alphabetic()) {
+            for uc in c.to_uppercase() { acc_ui.code.push(uc); }
+        },
+        _ => {}
+    }
+}
+
+fn apply_vkb_backspace_to_account(acc_ui: &mut AccountUiState) {
+    match acc_ui.active_field {
+        0 => { acc_ui.email.pop(); }
+        1 => { acc_ui.password.pop(); }
+        2 => { acc_ui.username.pop(); }
+        3 => { acc_ui.new_password.pop(); }
+        4 => { acc_ui.code.pop(); }
+        _ => {}
+    }
+}
+
+fn apply_vkb_paste_to_account(acc_ui: &mut AccountUiState) {
+    if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+        let clean = text.trim();
+        if acc_ui.active_field == 4 {
+            acc_ui.code.clear();
+        }
+        for c in clean.chars() {
+            apply_vkb_char_to_account(acc_ui, c);
+        }
+    }
+}
+
+fn account_field_preview(acc_ui: &AccountUiState) -> (&'static str, &str, bool) {
+    match acc_ui.active_field {
+        0 => ("Email", &acc_ui.email, false),
+        1 => ("Password", &acc_ui.password, true),
+        2 => ("Nickname", &acc_ui.username, false),
+        3 => ("New Password", &acc_ui.new_password, true),
+        4 => ("Code", &acc_ui.code, false),
+        _ => ("Email", &acc_ui.email, false),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_virtual_keyboard(
+    ui: &mut Ui,
+    font: &Font,
+    vkb: &VirtualKbState,
+    label: &str,
+    value: &str,
+    mask: bool,
+    sw: f32,
+    sh: f32,
+    fs: f32,
+    now: f64,
+) {
+    let kb_h = (sh * 0.48).clamp(185.0, 270.0);
+    let top_y = sh - kb_h;
+    draw_rectangle(0.0, top_y, sw, kb_h, ha(0x0b1220, 0.96));
+    draw_rectangle_lines(0.0, top_y, sw, kb_h, 2.0, hx(0x38bdf8));
+
+    let pad = 6.0;
+    let bar_h = fs * 1.9;
+    let bar_y = top_y + pad;
+    let btn_paste_w = fs * 5.4;
+    let btn_done_w = fs * 5.2;
+    let prev_w = (sw - pad * 4.0 - btn_paste_w - btn_done_w).max(80.0);
+
+    draw_rectangle(pad, bar_y, prev_w, bar_h, hx(0x162032));
+    draw_rectangle_lines(pad, bar_y, prev_w, bar_h, 1.5, hx(0x2ecc71));
+    let shown_val = if mask { "*".repeat(value.chars().count()) } else { value.to_string() };
+    let cursor = if (now * 2.5) as i64 % 2 == 0 { "|" } else { "" };
+    let line = format!("{}: {}{}", label, shown_val, cursor);
+    text(font, &line, pad + 8.0, bar_y + bar_h * 0.68, fs * 0.85, WHITE);
+
+    ui.button(font, Rect::new(pad * 2.0 + prev_w, bar_y, btn_paste_w, bar_h), "Paste", Cmd::KbPaste, true, 0x2563eb, fs * 0.78);
+    ui.button(font, Rect::new(pad * 3.0 + prev_w + btn_paste_w, bar_y, btn_done_w, bar_h), "Done", Cmd::KbDone, true, 0x27ae60, fs * 0.8);
+
+    let keys_top = bar_y + bar_h + pad;
+    let rows_area_h = kb_h - (keys_top - top_y) - pad;
+    let row_gap = 4.0;
+    let row_h = ((rows_area_h - row_gap * 4.0) / 5.0).max(24.0);
+
+    let r0: [&str; 10] = if vkb.symbols {
+        ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"]
+    } else {
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    };
+    let r1: [&str; 10] = if vkb.symbols {
+        ["-", "_", "=", "+", "[", "]", "{", "}", "/", "\\"]
+    } else {
+        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"]
+    };
+    let r2: [&str; 10] = if vkb.symbols {
+        [":", ";", "\"", "'", "<", ">", ",", ".", "?", "~"]
+    } else {
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "@"]
+    };
+    let r3_mid: [&str; 9] = if vkb.symbols {
+        ["|", "`", "z", "x", "c", "v", "b", "n", "m"]
+    } else {
+        ["z", "x", "c", "v", "b", "n", "m", ".", "_"]
+    };
+
+    let mut draw_row = |y: f32, keys: &[&str]| {
+        let gap = 4.0;
+        let kw = (sw - pad * 2.0 - gap * (keys.len() as f32 - 1.0)) / keys.len() as f32;
+        for (i, k) in keys.iter().enumerate() {
+            let ch = k.chars().next().unwrap_or(' ');
+            let disp = if vkb.shift && ch.is_ascii_alphabetic() {
+                ch.to_ascii_uppercase().to_string()
+            } else {
+                (*k).to_string()
+            };
+            let x = pad + i as f32 * (kw + gap);
+            ui.button(font, Rect::new(x, y, kw, row_h), &disp, Cmd::KbChar(ch), true, 0x1e293b, fs * 0.9);
+        }
+    };
+
+    draw_row(keys_top, &r0);
+    draw_row(keys_top + (row_h + row_gap), &r1);
+    draw_row(keys_top + (row_h + row_gap) * 2.0, &r2);
+
+    // Ряд 4: Shift + 9 клавіш + Backspace
+    let y3 = keys_top + (row_h + row_gap) * 3.0;
+    let gap = 4.0;
+    let side_w = (sw - pad * 2.0) * 0.13;
+    let mid_w = (sw - pad * 2.0 - side_w * 2.0 - gap * 10.0) / 9.0;
+    ui.button(font, Rect::new(pad, y3, side_w, row_h), if vkb.shift { "ABC" } else { "abc" }, Cmd::KbShift, true, if vkb.shift { 0x0284c7 } else { 0x334155 }, fs * 0.78);
+    for (i, k) in r3_mid.iter().enumerate() {
+        let ch = k.chars().next().unwrap_or(' ');
+        let disp = if vkb.shift && ch.is_ascii_alphabetic() {
+            ch.to_ascii_uppercase().to_string()
+        } else {
+            (*k).to_string()
+        };
+        let x = pad + side_w + gap + i as f32 * (mid_w + gap);
+        ui.button(font, Rect::new(x, y3, mid_w, row_h), &disp, Cmd::KbChar(ch), true, 0x1e293b, fs * 0.9);
+    }
+    ui.button(font, Rect::new(sw - pad - side_w, y3, side_w, row_h), "<-", Cmd::KbBackspace, true, 0x7f1d1d, fs * 0.85);
+
+    // Ряд 5: !@# | - | Space | . | @ | OK
+    let y4 = keys_top + (row_h + row_gap) * 4.0;
+    let sym_w = (sw - pad * 2.0) * 0.14;
+    let small_w = (sw - pad * 2.0) * 0.10;
+    let ok_w = (sw - pad * 2.0) * 0.16;
+    let space_w = sw - pad * 2.0 - sym_w - small_w * 3.0 - ok_w - gap * 5.0;
+    let mut x = pad;
+    ui.button(font, Rect::new(x, y4, sym_w, row_h), if vkb.symbols { "ABC" } else { "!@#" }, Cmd::KbSymbols, true, 0x334155, fs * 0.8);
+    x += sym_w + gap;
+    ui.button(font, Rect::new(x, y4, small_w, row_h), "-", Cmd::KbChar('-'), true, 0x1e293b, fs * 0.9);
+    x += small_w + gap;
+    ui.button(font, Rect::new(x, y4, space_w, row_h), "Space", Cmd::KbChar(' '), true, 0x1e293b, fs * 0.82);
+    x += space_w + gap;
+    ui.button(font, Rect::new(x, y4, small_w, row_h), ".", Cmd::KbChar('.'), true, 0x1e293b, fs * 0.9);
+    x += small_w + gap;
+    ui.button(font, Rect::new(x, y4, small_w, row_h), "@", Cmd::KbChar('@'), true, 0x1e293b, fs * 0.9);
+    x += small_w + gap;
+    ui.button(font, Rect::new(x, y4, ok_w, row_h), "OK", Cmd::KbDone, true, 0x2f7d36, fs * 0.85);
 }
