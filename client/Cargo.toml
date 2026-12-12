@@ -1,6 +1,6 @@
 [package]
 name = "client"
-version = "1.14.4"
+version = "1.14.5"
 edition = "2021"
 
 [lib]
@@ -30,7 +30,7 @@ discord-rich-presence = "0.2"
 package_name = "com.gertyn.pixelvillage"
 label = "Pixel Village"
 version_code = 1
-version_name = "1.14.4"
+version_name = "1.14.5"
 build_targets = ["armv7-linux-androideabi", "aarch64-linux-android"]
 res = "android_res"
 icon = "@mipmap/ic_launcher"

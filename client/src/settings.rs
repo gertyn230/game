@@ -1,6 +1,5 @@
 //! Налаштування гри: мова, звуки, клавіші
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Language {
@@ -447,44 +446,17 @@ impl Default for Settings {
     }
 }
 
-fn settings_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("PV_SAVE_DIR") {
-        return PathBuf::from(d);
-    }
-    #[cfg(target_os = "android")]
-    {
-        PathBuf::from("/data/data/com.gertyn.pixelvillage/files")
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        if let Ok(a) = std::env::var("APPDATA") {
-            return PathBuf::from(a).join("PixelVillage");
-        }
-        if let Ok(h) = std::env::var("HOME") {
-            return PathBuf::from(h).join(".pixel_village");
-        }
-        PathBuf::from(".")
-    }
-}
-
 pub fn load_settings() -> Settings {
-    let path = settings_dir().join("settings.json");
-    if let Ok(s) = std::fs::read_to_string(&path) {
-        if let Ok(mut settings) = serde_json::from_str::<Settings>(&s) {
-            if settings.server_type != ServerType::Server1 {
-                settings.server_type = ServerType::Server1;
-                save_settings(&settings);
-            }
-            return settings;
+    if let Some(mut settings) = crate::save::load_settings_entry() {
+        if settings.server_type != ServerType::Server1 {
+            settings.server_type = ServerType::Server1;
+            save_settings(&settings);
         }
+        return settings;
     }
     Settings::default()
 }
 
 pub fn save_settings(settings: &Settings) {
-    let dir = settings_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(json) = serde_json::to_string_pretty(settings) {
-        let _ = std::fs::write(dir.join("settings.json"), json);
-    }
+    crate::save::store_settings_entry(settings);
 }
