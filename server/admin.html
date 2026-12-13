@@ -721,6 +721,9 @@ input:focus, select:focus, textarea:focus {
     <button class="nav-link" data-tab="promos" data-min-role="admin">
       <span>🎁</span> Промокоди
     </button>
+    <button class="nav-link" data-tab="revenue" data-min-role="admin">
+      <span>💰</span> Дохід та покупки
+    </button>
     <button class="nav-link" data-tab="updates" data-min-role="admin">
       <span>🚀</span> Оновлення сайту
     </button>
@@ -1345,6 +1348,56 @@ input:focus, select:focus, textarea:focus {
       </div>
     </div>
 
+    <!-- TAB: REVENUE -->
+    <div class="tab-content" id="tab-revenue">
+      <div class="stats-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px;">
+        <div class="panel" style="padding:16px;">
+          <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">💰 Загальний дохід</div>
+          <div id="revTotalMoney" style="font-size:22px;font-weight:700;color:#4ade80;">—</div>
+        </div>
+        <div class="panel" style="padding:16px;">
+          <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">📅 Дохід за сьогодні</div>
+          <div id="revTodayMoney" style="font-size:22px;font-weight:700;color:#38bdf8;">—</div>
+        </div>
+        <div class="panel" style="padding:16px;">
+          <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">🧾 Усього покупок</div>
+          <div id="revTotalOrders" style="font-size:22px;font-weight:700;color:#f8fafc;">0</div>
+        </div>
+        <div class="panel" style="padding:16px;">
+          <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">🪙 Видано золота</div>
+          <div id="revTotalGold" style="font-size:22px;font-weight:700;color:#facc15;">0</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+          <div class="panel-title" style="margin-bottom:0;">🛒 Історія покупок Tebex</div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="revenueSearchInput" placeholder="Пошук за ніком, товаром або ID..." oninput="renderRevenueOrders()" style="padding:6px 12px;border-radius:var(--radius-sm);background:var(--bg-input);border:1px solid var(--border);color:#fff;font-size:13px;width:250px;">
+            <button class="btn btn-sm btn-primary" onclick="loadAdminRevenue()">🔄 Оновити</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>Дата</th>
+                <th>Гравець</th>
+                <th>Пошта</th>
+                <th>Товар</th>
+                <th>Золото</th>
+                <th>Сума</th>
+                <th>ID транзакції</th>
+              </tr>
+            </thead>
+            <tbody id="revenueTableBody">
+              <tr><td colspan="7" class="empty-state">Завантаження...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB: ACCOUNTS -->
     <div class="tab-content" id="tab-accounts">
       <div class="panel">
@@ -1816,6 +1869,7 @@ function switchTab(tabId) {
     moderation: 'Керування банами та мутами',
     tickets: 'Тікети підтримки гравців',
     promos: 'Керування промокодами',
+    revenue: 'Дохід магазину та покупки Tebex',
     updates: 'Оновлення на сайті',
     accounts: 'Зареєстровані акаунти гравців',
     broadcast: 'Глобальне оголошення гравцям',
@@ -1833,6 +1887,9 @@ function switchTab(tabId) {
   }
   if (tabId === 'accounts') {
     loadAdminAccounts();
+  }
+  if (tabId === 'revenue') {
+    loadAdminRevenue();
   }
 }
 
@@ -3097,6 +3154,119 @@ async function submitResetPassword(e) {
     }
   } catch (err) {
     showToast('Помилка: ' + err.message, 'error');
+  }
+}
+var cachedRevenueOrders = [];
+
+function formatCurrencyTotals(list) {
+  if (!list || !list.length) return '0.00 USD';
+  return list.map(function(c) {
+    return Number(c.total || 0).toFixed(2) + ' ' + (c.currency || 'USD');
+  }).join(' + ');
+}
+
+function renderRevenueOrders() {
+  var tbody = document.getElementById('revenueTableBody');
+  if (!tbody) return;
+  tbody.textContent = '';
+  var q = (document.getElementById('revenueSearchInput')?.value || '').trim().toLowerCase();
+  var filtered = cachedRevenueOrders.filter(function(o) {
+    if (!q) return true;
+    return (o.username || '').toLowerCase().includes(q)
+      || (o.account_email || '').toLowerCase().includes(q)
+      || (o.package_name || '').toLowerCase().includes(q)
+      || (o.tx_id || '').toLowerCase().includes(q);
+  });
+  if (!filtered.length) {
+    var trEmpty = document.createElement('tr');
+    var tdEmpty = document.createElement('td');
+    tdEmpty.colSpan = 7;
+    tdEmpty.className = 'empty-state';
+    tdEmpty.textContent = 'Покупок поки немає';
+    trEmpty.appendChild(tdEmpty);
+    tbody.appendChild(trEmpty);
+    return;
+  }
+  filtered.forEach(function(o) {
+    var tr = document.createElement('tr');
+
+    var tdDate = document.createElement('td');
+    tdDate.style.whiteSpace = 'nowrap';
+    tdDate.textContent = new Date((o.created_at || 0) * 1000).toLocaleString('uk-UA');
+    tr.appendChild(tdDate);
+
+    var tdUser = document.createElement('td');
+    tdUser.style.fontWeight = '600';
+    tdUser.textContent = o.username || '—';
+    tr.appendChild(tdUser);
+
+    var tdEmail = document.createElement('td');
+    tdEmail.style.color = 'var(--text-dim)';
+    tdEmail.textContent = o.account_email || '—';
+    tr.appendChild(tdEmail);
+
+    var tdPkg = document.createElement('td');
+    tdPkg.textContent = o.package_name || ('+' + (o.gold_granted || 0) + ' Gold');
+    tr.appendChild(tdPkg);
+
+    var tdGold = document.createElement('td');
+    tdGold.style.color = '#facc15';
+    tdGold.style.fontWeight = '700';
+    tdGold.textContent = '+' + (o.gold_granted || 0);
+    tr.appendChild(tdGold);
+
+    var tdAmt = document.createElement('td');
+    tdAmt.style.color = '#4ade80';
+    tdAmt.style.fontWeight = '700';
+    tdAmt.textContent = (o.amount || '0') + ' ' + (o.currency || 'USD');
+    tr.appendChild(tdAmt);
+
+    var tdTx = document.createElement('td');
+    tdTx.style.fontFamily = 'var(--font-mono)';
+    tdTx.style.fontSize = '12px';
+    tdTx.textContent = o.tx_id || '—';
+    tr.appendChild(tdTx);
+
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadAdminRevenue() {
+  var tbody = document.getElementById('revenueTableBody');
+  if (!state.adminKey && !state.sessionToken) {
+    if (tbody) {
+      tbody.textContent = '';
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 7;
+      td.className = 'empty-state';
+      td.textContent = 'Увійдіть в адмінку для перегляду доходу';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    return;
+  }
+  try {
+    var res = await api('GET', '/api/admin/revenue?limit=200');
+    if (res && typeof res.total_orders === 'number') {
+      document.getElementById('revTotalMoney').textContent = formatCurrencyTotals(res.revenue_by_currency);
+      document.getElementById('revTodayMoney').textContent = formatCurrencyTotals(res.today_revenue_by_currency) + ' (' + (res.today_orders || 0) + ')';
+      document.getElementById('revTotalOrders').textContent = String(res.total_orders || 0);
+      document.getElementById('revTotalGold').textContent = String(res.total_gold || 0);
+      cachedRevenueOrders = Array.isArray(res.orders) ? res.orders : [];
+      renderRevenueOrders();
+    }
+  } catch (e) {
+    if (tbody) {
+      tbody.textContent = '';
+      var trErr = document.createElement('tr');
+      var tdErr = document.createElement('td');
+      tdErr.colSpan = 7;
+      tdErr.className = 'empty-state';
+      tdErr.textContent = 'Помилка завантаження доходу';
+      trErr.appendChild(tdErr);
+      tbody.appendChild(trErr);
+    }
   }
 }
 </script>

@@ -329,6 +329,7 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
             tx_id TEXT PRIMARY KEY,
             username TEXT NOT NULL,
             account_email TEXT NOT NULL,
+            package_name TEXT NOT NULL DEFAULT '',
             gold_granted INTEGER NOT NULL,
             amount TEXT NOT NULL,
             currency TEXT NOT NULL,
@@ -338,6 +339,7 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     )
     .execute(&pool)
     .await?;
+    let _ = sqlx::query("ALTER TABLE tebex_orders ADD COLUMN package_name TEXT NOT NULL DEFAULT ''").execute(&pool).await;
 
     // Add multilang columns (ignore errors if they already exist)
     let _ = sqlx::query("ALTER TABLE game_updates ADD COLUMN title_en TEXT DEFAULT ''").execute(&pool).await;
@@ -2261,17 +2263,19 @@ pub async fn record_tebex_payment(
     tx_id: &str,
     username: &str,
     account_email: &str,
+    package_name: &str,
     gold_granted: u32,
     amount: &str,
     currency: &str,
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let res = sqlx::query(
-        "INSERT OR IGNORE INTO tebex_orders (tx_id, username, account_email, gold_granted, amount, currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        "INSERT OR IGNORE INTO tebex_orders (tx_id, username, account_email, package_name, gold_granted, amount, currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(tx_id.trim())
     .bind(username.trim())
     .bind(account_email.trim().to_lowercase())
+    .bind(package_name.trim())
     .bind(gold_granted as i64)
     .bind(amount.trim())
     .bind(currency.trim())
@@ -2279,4 +2283,97 @@ pub async fn record_tebex_payment(
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TebexOrderRow {
+    pub tx_id: String,
+    pub username: String,
+    pub account_email: String,
+    pub package_name: String,
+    pub gold_granted: i64,
+    pub amount: String,
+    pub currency: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CurrencyRevenue {
+    pub currency: String,
+    pub total: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TebexRevenueSummary {
+    pub total_orders: i64,
+    pub total_gold: i64,
+    pub today_orders: i64,
+    pub revenue_by_currency: Vec<CurrencyRevenue>,
+    pub today_revenue_by_currency: Vec<CurrencyRevenue>,
+    pub orders: Vec<TebexOrderRow>,
+}
+
+pub async fn get_tebex_revenue(pool: &SqlitePool, limit: i64) -> Result<TebexRevenueSummary, sqlx::Error> {
+    let all_rows = sqlx::query(
+        "SELECT tx_id, username, account_email, COALESCE(package_name, '') as package_name, gold_granted, amount, currency, created_at FROM tebex_orders ORDER BY created_at DESC"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let today_start = chrono::Utc::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .map(|dt| dt.and_utc().timestamp())
+        .unwrap_or(0);
+
+    let mut total_orders: i64 = 0;
+    let mut total_gold: i64 = 0;
+    let mut today_orders: i64 = 0;
+    let mut tot_by_cur: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+    let mut day_by_cur: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+    let mut orders = Vec::new();
+
+    for r in all_rows {
+        let tx_id: String = r.get("tx_id");
+        let username: String = r.get("username");
+        let account_email: String = r.get("account_email");
+        let package_name: String = r.get("package_name");
+        let gold_granted: i64 = r.get("gold_granted");
+        let amount: String = r.get("amount");
+        let currency: String = r.get("currency");
+        let created_at: i64 = r.get("created_at");
+
+        let amt_num: f64 = amount.trim().parse().unwrap_or(0.0);
+        let cur_key = if currency.trim().is_empty() { "USD".to_string() } else { currency.trim().to_uppercase() };
+
+        total_orders += 1;
+        total_gold += gold_granted;
+        *tot_by_cur.entry(cur_key.clone()).or_insert(0.0) += amt_num;
+        if created_at >= today_start {
+            today_orders += 1;
+            *day_by_cur.entry(cur_key).or_insert(0.0) += amt_num;
+        }
+
+        if (orders.len() as i64) < limit {
+            orders.push(TebexOrderRow {
+                tx_id,
+                username,
+                account_email,
+                package_name,
+                gold_granted,
+                amount,
+                currency,
+                created_at,
+            });
+        }
+    }
+
+    Ok(TebexRevenueSummary {
+        total_orders,
+        total_gold,
+        today_orders,
+        revenue_by_currency: tot_by_cur.into_iter().map(|(currency, total)| CurrencyRevenue { currency, total }).collect(),
+        today_revenue_by_currency: day_by_cur.into_iter().map(|(currency, total)| CurrencyRevenue { currency, total }).collect(),
+        orders,
+    })
 }

@@ -632,6 +632,7 @@ async fn main() {
         .route("/admin.html", get(admin_page))
         .route("/api/players", get(api_players))
         .route("/api/admin/stats", get(api_admin_stats))
+        .route("/api/admin/revenue", get(api_admin_revenue))
         .route("/api/admin/moderation-stats", get(api_admin_moderation_stats))
         .route("/api/admin/ban", post(api_ban))
         .route("/api/admin/unban", post(api_unban))
@@ -3851,6 +3852,7 @@ async fn api_tebex_webhook(
             .to_string();
 
         let mut total_gold: u32 = 0;
+        let mut pkg_names: Vec<String> = Vec::new();
         if let Some(products) = subject.get("products").and_then(|v| v.as_array()) {
             for prod in products {
                 let pkg_id = prod.get("id")
@@ -3860,12 +3862,20 @@ async fn api_tebex_webhook(
                 let qty = prod.get("quantity").and_then(|v| v.as_u64()).unwrap_or(1).min(100) as u32;
                 let per_unit = resolve_package_gold(pkg_id, pkg_name);
                 total_gold = total_gold.saturating_add(per_unit.saturating_mul(qty));
+                if !pkg_name.trim().is_empty() {
+                    if qty > 1 {
+                        pkg_names.push(format!("{} x{}", pkg_name.trim(), qty));
+                    } else {
+                        pkg_names.push(pkg_name.trim().to_string());
+                    }
+                }
             }
         }
+        let package_name = pkg_names.join(", ");
 
         if !tx_id.is_empty() && !username.is_empty() && total_gold > 0 {
             if let Some(email) = db::find_email_by_username(&app.db, &username).await {
-                match db::record_tebex_payment(&app.db, &tx_id, &username, &email, total_gold, &amount, &currency).await {
+                match db::record_tebex_payment(&app.db, &tx_id, &username, &email, &package_name, total_gold, &amount, &currency).await {
                     Ok(true) => {
                         let mut delivered_online = false;
                         {
@@ -3892,6 +3902,18 @@ async fn api_tebex_webhook(
     }
 
     (StatusCode::OK, "OK").into_response()
+}
+
+async fn api_admin_revenue(State(app): State<App>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let client_ip = get_client_ip(&headers);
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "admin").await {
+        return status.into_response();
+    }
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 500);
+    match db::get_tebex_revenue(&app.db, limit).await {
+        Ok(summary) => Json(summary).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Помилка БД: {}", e)).into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -3937,13 +3959,19 @@ mod tests {
         let gold = resolve_package_gold(7875966, "100 Gold");
         assert_eq!(gold, 100);
 
-        let is_new = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, gold, "1.19", "USD").await.unwrap();
+        let is_new = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, "100 Gold", gold, "1.19", "USD").await.unwrap();
         assert!(is_new);
         db::credit_offline_sale_gold(&pool, &email, gold).await.unwrap();
 
         // Duplicate webhook must not credit again
-        let is_dup = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, gold, "1.19", "USD").await.unwrap();
+        let is_dup = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, "100 Gold", gold, "1.19", "USD").await.unwrap();
         assert!(!is_dup);
+
+        let rev = db::get_tebex_revenue(&pool, 50).await.unwrap();
+        assert_eq!(rev.total_orders, 1);
+        assert_eq!(rev.total_gold, 100);
+        assert_eq!(rev.orders[0].package_name, "100 Gold");
+        assert!((rev.revenue_by_currency[0].total - 1.19).abs() < 1e-6);
 
         let claimed = db::claim_pending_gold(&pool, &email).await.unwrap();
         assert_eq!(claimed, 100);
