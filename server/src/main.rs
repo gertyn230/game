@@ -631,6 +631,7 @@ async fn main() {
         .route("/admin", get(admin_page))
         .route("/admin.html", get(admin_page))
         .route("/api/players", get(api_players))
+        .route("/api/stats/public", get(api_public_stats))
         .route("/api/admin/stats", get(api_admin_stats))
         .route("/api/admin/revenue", get(api_admin_revenue))
         .route("/api/admin/moderation-stats", get(api_admin_moderation_stats))
@@ -2006,7 +2007,7 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
                 return;
             }
 
-            if let Some(rest) = clean.strip_prefix("/w ").or_else(|| clean.strip_prefix("/whisper ")) {
+            if let Some(rest) = clean.strip_prefix("/w ").or_else(|| clean.strip_prefix("/whisper ")).or_else(|| clean.strip_prefix("/msg ")) {
                 let mut parts = rest.trim().splitn(2, ' ');
                 let target_arg = parts.next().unwrap_or("").trim();
                 let msg_body = parts.next().unwrap_or("").trim();
@@ -3902,6 +3903,29 @@ async fn api_tebex_webhook(
     }
 
     (StatusCode::OK, "OK").into_response()
+}
+
+async fn api_public_stats(State(app): State<App>) -> Response {
+    let online_now = {
+        let w = app.world.lock().await;
+        w.players.len()
+    };
+    match db::get_public_world_stats(&app.db).await {
+        Ok(s) => Json(serde_json::json!({
+            "online_now": online_now,
+            "total_accounts": s.total_accounts,
+            "total_houses": s.total_houses,
+            "total_fish": s.total_fish,
+            "market_offers": s.market_offers,
+        })).into_response(),
+        Err(_) => Json(serde_json::json!({
+            "online_now": online_now,
+            "total_accounts": 0,
+            "total_houses": 0,
+            "total_fish": 0,
+            "market_offers": 0,
+        })).into_response(),
+    }
 }
 
 async fn api_admin_revenue(State(app): State<App>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {

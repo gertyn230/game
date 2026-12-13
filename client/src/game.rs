@@ -182,6 +182,7 @@ pub struct Game {
     pub biggest: f32,
     pub mobs: Vec<Mob>,
     pub has_pet: bool,
+    pub ach_unlocked: [bool; 6],
     pub fish: Fishing,
     pub dug: HashMap<(i32, i32), (u8, f64)>,
     pub msg: String,
@@ -237,6 +238,7 @@ impl Game {
             biggest: 0.0,
             mobs,
             has_pet: false,
+            ach_unlocked: [false; 6],
             fish: Fishing { ph: 0, t: 0.0, bite: 0.0, armed: true, p: 0.0, tn: 0.0, kind: 0, wx: 0.0, wy: 0.0 },
             dug: HashMap::new(),
             msg: String::new(),
@@ -909,6 +911,14 @@ impl Game {
         self.biggest = s.biggest;
         self.in_boat = s.in_boat && self.map.terr_at(self.x.floor() as i32, self.y.floor() as i32) == WATER;
         self.has_pet = s.has_pet;
+        self.ach_unlocked = [
+            s.got >= 1,
+            s.made >= 5,
+            s.houses >= 1,
+            s.caught >= 3,
+            s.biggest >= 3.0,
+            s.has_pet,
+        ];
         if self.has_pet {
             self.mobs.push(Mob::new(MobKind::Pet, self.x + 1.0, self.y));
         }
@@ -1019,6 +1029,30 @@ impl Game {
         self.dug.retain(|_, (_, t)| now - *t < 300.0);
         if !self.in_mine {
             self.mobs_tick(dt, now, texts);
+        }
+        self.check_achievements(now);
+    }
+
+    pub fn achievements_count(&self) -> usize {
+        self.ach_unlocked.iter().filter(|&&v| v).count()
+    }
+
+    fn check_achievements(&mut self, now: f64) {
+        let checks: [(bool, &str, u32); 6] = [
+            (self.got >= 1, "Перший здобуток", 10),
+            (self.made >= 5, "Майстер крафту", 15),
+            (self.houses >= 1, "Власний дім", 25),
+            (self.caught >= 3, "Вправний рибалка", 15),
+            (self.biggest >= 3.0, "Великий трофей", 30),
+            (self.has_pet, "Вірний друг", 25),
+        ];
+        for (i, &(cond, title, reward)) in checks.iter().enumerate() {
+            if cond && !self.ach_unlocked[i] {
+                self.ach_unlocked[i] = true;
+                self.gold = self.gold.saturating_add(reward);
+                self.play_sfx("pickup");
+                self.say(&format!("Досягнення: {} (+{} золота)", title, reward), now);
+            }
         }
     }
 

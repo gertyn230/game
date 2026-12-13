@@ -719,6 +719,29 @@ html, body {
   gap: 12px;
   margin-top: 24px;
 }
+.eco-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+.eco-stat {
+  background: rgba(10, 15, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 14px 16px;
+  text-align: center;
+}
+.eco-stat b {
+  display: block;
+  font-size: 24px;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+.eco-stat span {
+  font-size: 12px;
+  color: #94a3b8;
+}
 
 </style>
 </head>
@@ -787,6 +810,12 @@ html, body {
     <div class="eco-card"><div class="eco-ico">🤖</div><h3>Telegram &amp; Discord боти</h3><p>Перевіряй онлайн, лідерів, ринок, лови рибу в міні-грі та отримуй сповіщення про івенти.</p></div>
     <div class="eco-card"><div class="eco-ico">🔐</div><h3>Захист і чесна гра</h3><p>Серверне збереження акаунтів, Google-авторизація, анти-дюп захист ринку та шифрований профіль.</p></div>
     <div class="eco-card"><div class="eco-ico">🌍</div><h3>12 мов та Wiki</h3><p>Повний переклад гри на 12 мов, відкрита База знань, щоденні квести та пряма підтримка розробників.</p></div>
+  </div>
+  <div class="eco-stats" id="ecoStats">
+    <div class="eco-stat"><b id="statAccounts">—</b><span id="statAccountsLbl">Акаунтів у світі</span></div>
+    <div class="eco-stat"><b id="statHouses">—</b><span id="statHousesLbl">Побудовано будинків</span></div>
+    <div class="eco-stat"><b id="statFish">—</b><span id="statFishLbl">Виловлено риби</span></div>
+    <div class="eco-stat"><b id="statMarket">—</b><span id="statMarketLbl">Лотів на ринку</span></div>
   </div>
   <div class="eco-actions">
     <a class="btn p" id="ecoBtnTg" href="https://t.me/pixel_village_support_bot" target="_blank" rel="noopener">🤖 Telegram Бот</a>
@@ -960,7 +989,7 @@ html, body {
 <a href="https://t.me/pixel_village">Telegram<small data-i18n="community_telegram_desc">Оновлення та анонси</small></a>
 </div></div></section>
 </main>
-<footer>© 2026 Pixel Village. <a href="/privacy">Політика конфіденційності</a> • <a href="/terms">Умови використання</a></footer>
+<footer>© 2026 Pixel Village. <a href="/privacy">Політика конфіденційності</a> • <a href="/terms">Умови використання</a> • <a href="mailto:support@pixel-village.online">support@pixel-village.online</a> • <a href="https://t.me/pixel_village_support_bot" target="_blank" rel="noopener">Telegram Бот</a></footer>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const C=$('#w'),X0=C.getContext('2d');
@@ -2332,6 +2361,10 @@ function setLang(lang) {
   if ($('#ecoBtnTg')) $('#ecoBtnTg').textContent = ed.tg;
   if ($('#ecoBtnWiki')) $('#ecoBtnWiki').textContent = ed.wiki;
   if ($('#ecoBtnCab')) $('#ecoBtnCab').textContent = ed.cab;
+  if ($('#statAccountsLbl')) $('#statAccountsLbl').textContent = lang === 'en' ? 'Accounts registered' : (lang === 'ru' ? 'Аккаунтов в мире' : 'Акаунтів у світі');
+  if ($('#statHousesLbl')) $('#statHousesLbl').textContent = lang === 'en' ? 'Houses built' : (lang === 'ru' ? 'Построено домов' : 'Побудовано будинків');
+  if ($('#statFishLbl')) $('#statFishLbl').textContent = lang === 'en' ? 'Fish caught' : (lang === 'ru' ? 'Поймано рыбы' : 'Виловлено риби');
+  if ($('#statMarketLbl')) $('#statMarketLbl').textContent = lang === 'en' ? 'Market listings' : (lang === 'ru' ? 'Лотов на рынке' : 'Лотів на ринку');
 
   // Promo секція
   if ($('#promoTitle')) $('#promoTitle').textContent = t.promo_h2;
@@ -2611,6 +2644,17 @@ async function startStoreCheckout(packageId, btn) {
 })();
 
 loadStorePackages();
+
+(async function loadPublicStats() {
+  try {
+    const res = await fetch(API_URL + '/api/stats/public');
+    const s = await res.json();
+    if (document.getElementById('statAccounts')) document.getElementById('statAccounts').textContent = String(s.total_accounts ?? 0);
+    if (document.getElementById('statHouses')) document.getElementById('statHouses').textContent = String(s.total_houses ?? 0);
+    if (document.getElementById('statFish')) document.getElementById('statFish').textContent = String(s.total_fish ?? 0);
+    if (document.getElementById('statMarket')) document.getElementById('statMarket').textContent = String(s.market_offers ?? 0);
+  } catch {}
+})();
 
 // Promo Code Redemption
 document.getElementById('btnRedeem').onclick = async function() {

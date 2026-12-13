@@ -2377,3 +2377,30 @@ pub async fn get_tebex_revenue(pool: &SqlitePool, limit: i64) -> Result<TebexRev
         orders,
     })
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicWorldStats {
+    pub total_accounts: i64,
+    pub total_houses: i64,
+    pub total_fish: i64,
+    pub market_offers: i64,
+}
+
+pub async fn get_public_world_stats(pool: &SqlitePool) -> Result<PublicWorldStats, sqlx::Error> {
+    let acc_row = sqlx::query(
+        "SELECT COUNT(*) as cnt, COALESCE(SUM(houses), 0) as houses, COALESCE(SUM(fish), 0) as fish FROM accounts"
+    )
+    .fetch_one(pool)
+    .await?;
+    let market_offers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM market_offers")
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0);
+
+    Ok(PublicWorldStats {
+        total_accounts: acc_row.get("cnt"),
+        total_houses: acc_row.get("houses"),
+        total_fish: acc_row.get("fish"),
+        market_offers,
+    })
+}

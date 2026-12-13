@@ -3050,6 +3050,7 @@ fn draw_menu(
             text(font, &format!("🏠 {}: {}", texts.houses_label, g.houses), tools_panel.x + pad * 1.8, stat_y + fs * 4.2, fs * 0.9, hx(0x7bc676));
             let pet_status = if g.has_pet { texts.yes } else { texts.no };
             text(font, &format!("🐺 {}: {}", texts.tame_wolf, pet_status), tools_panel.x + pad * 1.8, stat_y + fs * 5.6, fs * 0.9, WHITE);
+            text(font, &format!("Досягнення: {}/6", g.achievements_count()), tools_panel.x + pad * 1.8, stat_y + fs * 7.0, fs * 0.9, hx(0x58b85f));
         }
         1 => {
             // === КРАФТ / ВЕРСТАТ ===

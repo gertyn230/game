@@ -73,6 +73,15 @@ const TEXTS = {
     btn_updates: '📰 Game Version',
     btn_site: '🌐 Website',
     btn_lang: '🌐 Language',
+    btn_me: '👤 My Profile',
+    btn_ticket: '📩 Support',
+    link_usage: 'Link your in-game account: <code>/link Nickname</code>',
+    link_ok: '🔗 Account linked: <b>{u}</b>! Now tap <b>👤 My Profile</b> or use /me anytime.',
+    me_not_linked: 'ℹ️ You have not linked an account yet. Use: <code>/link YourNickname</code>',
+    ticket_usage: '📩 Send a message to support/admins:\n<code>/ticket Describe your bug or question</code>',
+    ticket_wait: '⏳ Please wait <b>{s}s</b> before sending another ticket.',
+    ticket_ok: '✅ Ticket sent to the developers! They will see it in the admin panel.',
+    ticket_err: '⚠️ Failed to send ticket',
     choose_lang: '🌐 <b>Choose bot language:</b>',
     lang_saved: '✅ Language set to <b>English</b>!',
     welcome: '🏡 <b>Welcome to the official Pixel Village bot!</b>\n\nTrack live server status, leaderboard, market, store, or play fishing right here in Telegram 🎣\n\n<b>Commands:</b>\n/online — online players & active event\n/top — leaderboard\n/player Name — player profile\n/market — market listings\n/store — gold store\n/fish — fishing minigame\n/fishtop — bot fishing leaderboard\n/tip — survival tip\n/updates — latest game version\n/lang — change language',
@@ -133,6 +142,15 @@ const TEXTS = {
     btn_updates: '📰 Версія гри',
     btn_site: '🌐 Сайт гри',
     btn_lang: '🌐 Мова',
+    btn_me: '👤 Мій профіль',
+    btn_ticket: '📩 Підтримка',
+    link_usage: 'Прив’яжіть ігровий акаунт: <code>/link Нікнейм</code>',
+    link_ok: '🔗 Акаунт прив’язано: <b>{u}</b>! Тепер натисніть <b>👤 Мій профіль</b> або /me.',
+    me_not_linked: 'ℹ️ Ви ще не прив’язали акаунт. Використайте: <code>/link ВашНік</code>',
+    ticket_usage: '📩 Написати в підтримку/адмінам:\n<code>/ticket Опишіть проблему або питання</code>',
+    ticket_wait: '⏳ Зачекайте <b>{s} сек</b> перед наступним зверненням.',
+    ticket_ok: '✅ Тікет надіслано розробникам! Він уже в адмінці.',
+    ticket_err: '⚠️ Не вдалося надіслати тікет',
     choose_lang: '🌐 <b>Оберіть мову бота:</b>',
     lang_saved: '✅ Мову змінено на <b>Українську</b>!',
     welcome: '🏡 <b>Вітаємо в офіційному боті Pixel Village!</b>\n\nТут можна стежити за онлайном, таблицею лідерів, ринком, магазином, а також порибалити прямо в Telegram 🎣\n\n<b>Команди:</b>\n/online — хто зараз у грі та активний івент\n/top — таблиця лідерів\n/player Нік — профіль гравця\n/market — актуальні лоти на ринку\n/store — магазин золота\n/fish — міні-гра «Риболовля»\n/fishtop — топ рибалок у боті\n/tip — корисна порада по грі\n/updates — остання версія клієнта\n/lang — змінити мову',
@@ -193,6 +211,15 @@ const TEXTS = {
     btn_updates: '📰 Версия игры',
     btn_site: '🌐 Сайт игры',
     btn_lang: '🌐 Язык',
+    btn_me: '👤 Мой профиль',
+    btn_ticket: '📩 Поддержка',
+    link_usage: 'Привяжите игровой аккаунт: <code>/link Никнейм</code>',
+    link_ok: '🔗 Аккаунт привязан: <b>{u}</b>! Теперь нажмите <b>👤 Мой профиль</b> или /me.',
+    me_not_linked: 'ℹ️ Вы ещё не привязали аккаунт. Используйте: <code>/link ВашНик</code>',
+    ticket_usage: '📩 Написать в поддержку/админам:\n<code>/ticket Опишите проблему или вопрос</code>',
+    ticket_wait: '⏳ Подождите <b>{s} сек</b> перед следующим обращением.',
+    ticket_ok: '✅ Тикет отправлен разработчикам! Он уже в админке.',
+    ticket_err: '⚠️ Не удалось отправить тикет',
     choose_lang: '🌐 <b>Выберите язык бота:</b>',
     lang_saved: '✅ Язык изменён на <b>Русский</b>!',
     welcome: '🏡 <b>Добро пожаловать в официальный бот Pixel Village!</b>\n\nЗдесь можно следить за онлайном, рейтингом, рынком, магазином и порыбачить прямо в Telegram 🎣\n\n<b>Команды:</b>\n/online — кто сейчас в игре и активный ивент\n/top — таблица лидеров\n/player Ник — профиль игрока\n/market — лоты на рынке\n/store — магазин золота\n/fish — мини-игра «Рыбалка»\n/fishtop — топ рыбаков в боте\n/tip — полезный совет по игре\n/updates — последняя версия клиента\n/lang — сменить язык',
@@ -250,9 +277,11 @@ let state = {
   adminChatIds: [],
   notifyChatIds: [],
   chatLangs: {}, // chatId -> 'en' | 'uk' | 'ru'
+  linkedPlayers: {}, // userId -> username
   fishStats: {},
   lastEventTitle: '',
 };
+const ticketCooldowns = new Map();
 
 try {
   if (fs.existsSync(CONFIG_PATH)) {
@@ -346,6 +375,10 @@ function mainMenuKeyboard(chatId) {
       [
         { text: t(chatId, 'btn_fish'), callback_data: 'cmd:fish' },
         { text: t(chatId, 'btn_tip'), callback_data: 'cmd:tip' },
+      ],
+      [
+        { text: t(chatId, 'btn_me'), callback_data: 'cmd:me' },
+        { text: t(chatId, 'btn_ticket'), callback_data: 'cmd:ticket' },
       ],
       [
         { text: t(chatId, 'btn_updates'), callback_data: 'cmd:updates' },
@@ -672,6 +705,63 @@ async function handleSetChat(chatId, fromId) {
   }
 }
 
+async function handleLink(chatId, fromId, username) {
+  const clean = (username || '').trim();
+  if (!clean) {
+    await sendHtml(chatId, t(chatId, 'link_usage'));
+    return;
+  }
+  try {
+    const p = await apiGet(`/api/player/${encodeURIComponent(clean)}`);
+    state.linkedPlayers[String(fromId)] = p.username;
+    saveState();
+    await sendHtml(chatId, t(chatId, 'link_ok', { u: esc(p.username) }), mainMenuKeyboard(chatId));
+  } catch {
+    await sendHtml(chatId, t(chatId, 'player_not_found', { u: esc(clean) }));
+  }
+}
+
+async function handleMe(chatId, fromId) {
+  const linked = state.linkedPlayers[String(fromId)];
+  if (!linked) {
+    await sendHtml(chatId, t(chatId, 'me_not_linked'), mainMenuKeyboard(chatId));
+    return;
+  }
+  await handlePlayer(chatId, linked);
+}
+
+async function handleTicket(chatId, from, msg) {
+  const clean = (msg || '').trim();
+  if (!clean) {
+    await sendHtml(chatId, t(chatId, 'ticket_usage'));
+    return;
+  }
+  const uid = String(from?.id || chatId);
+  const now = Date.now();
+  const prev = ticketCooldowns.get(uid) || 0;
+  const waitSec = Math.ceil((prev + 120_000 - now) / 1000);
+  if (waitSec > 0) {
+    await sendHtml(chatId, t(chatId, 'ticket_wait', { s: waitSec }));
+    return;
+  }
+  const player = state.linkedPlayers[uid] || (from?.username ? `@${from.username}` : (from?.first_name || 'TelegramUser'));
+  try {
+    await apiPost('/api/ticket/create', {
+      player: String(player).slice(0, 32),
+      ticket_type: 'telegram',
+      subject: 'Telegram Bot Ticket',
+      message: clean.slice(0, 800),
+    });
+    ticketCooldowns.set(uid, now);
+    await sendHtml(chatId, t(chatId, 'ticket_ok'), mainMenuKeyboard(chatId));
+    for (const adminId of state.adminChatIds) {
+      await sendHtml(adminId, `🎫 <b>Новий тікет з Telegram</b>\n👤 Від: <b>${esc(player)}</b>\n💬 ${esc(clean)}`);
+    }
+  } catch (e) {
+    await sendHtml(chatId, `${t(chatId, 'ticket_err')}: ${esc(e.message)}`);
+  }
+}
+
 async function handleStart(chatId) {
   await sendHtml(chatId, t(chatId, 'welcome'), mainMenuKeyboard(chatId));
 }
@@ -705,6 +795,15 @@ async function processMessage(msg) {
       break;
     case '/player':
       await handlePlayer(chatId, arg);
+      break;
+    case '/link':
+      await handleLink(chatId, fromId, arg);
+      break;
+    case '/me':
+      await handleMe(chatId, fromId);
+      break;
+    case '/ticket':
+      await handleTicket(chatId, msg.from, arg);
       break;
     case '/market':
       await handleMarket(chatId);
@@ -782,6 +881,12 @@ async function processCallback(cb) {
     case 'cmd:lang':
       await handleLangMenu(chatId);
       break;
+    case 'cmd:me':
+      await handleMe(chatId, cb.from?.id);
+      break;
+    case 'cmd:ticket':
+      await sendHtml(chatId, t(chatId, 'ticket_usage'));
+      break;
     default:
       break;
   }
@@ -814,6 +919,9 @@ async function main() {
       { command: 'online', description: 'Online players & active event' },
       { command: 'top', description: 'Leaderboard' },
       { command: 'player', description: 'Player profile (/player Name)' },
+      { command: 'link', description: 'Link game account (/link Name)' },
+      { command: 'me', description: 'My linked profile' },
+      { command: 'ticket', description: 'Send support ticket (/ticket text)' },
       { command: 'market', description: 'Market listings' },
       { command: 'store', description: 'Gold store' },
       { command: 'fish', description: 'Fishing minigame' },
