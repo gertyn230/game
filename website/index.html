@@ -622,6 +622,63 @@ html, body {
   }
 }
 
+.store-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  padding: 26px;
+  margin-top: 20px;
+}
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 18px;
+  margin-top: 20px;
+}
+.store-card {
+  background: rgba(10, 15, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.store-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(250, 204, 21, 0.45);
+}
+.store-card h3 {
+  font-size: 20px;
+  margin: 0;
+  color: #f8fafc;
+}
+.store-gold {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: #fde047;
+  font-weight: 700;
+  font-size: 13px;
+  width: fit-content;
+}
+.store-desc {
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.5;
+  margin: 0;
+  flex: 1;
+}
+.store-price {
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
 </style>
 </head>
 <body>
@@ -633,6 +690,7 @@ html, body {
 <li><a href="#about">Про гру</a></li>
 <li><a href="#features">Особливості</a></li>
 <li><a href="#leaderboard">🏆 Лідери</a></li>
+<li><a href="#store">🛒 Магазин</a></li>
 <li><a href="/wiki">📖 База знань</a></li>
 <li><a href="/updates">📰 Оновлення</a></li>
 </ul>
@@ -690,6 +748,24 @@ html, body {
 <canvas id="big"></canvas></div>
 </div></section>
 
+
+<section class="sheet" id="store"><div class="in">
+  <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">
+    <span style="font-size:36px">🛒</span>
+    <div>
+      <h2 style="font-size:clamp(28px,4vw,44px)" id="storeTitle">Магазин Pixel Village</h2>
+      <p class="lead" id="storeLead">Підтримай сервер та отримай золото прямо на свій ігровий акаунт через Tebex.</p>
+    </div>
+  </div>
+  <div class="store-box">
+    <div class="form-group" style="max-width:340px">
+      <label id="storeLabelNick">Ваш нікнейм у грі</label>
+      <input type="text" id="storeNick" placeholder="Наприклад: Player1" maxlength="16">
+    </div>
+    <div id="storeGrid" class="store-grid"></div>
+    <div id="storeMsg" class="feedback-msg"></div>
+  </div>
+</div></section>
 
 <div class="win"><p id="promoWinText">Використовуй промокоди та розвивай своє поселення швидше.</p></div>
 <section class="sheet" id="promo"><div class="in">
@@ -2070,6 +2146,7 @@ function setLang(lang) {
   if (navA('#about')) navA('#about').textContent = t.nav_about;
   if (navA('#features')) navA('#features').textContent = t.nav_features;
   if (navA('#leaderboard')) navA('#leaderboard').textContent = t.nav_leaderboard || '🏆 Лідери';
+  if (navA('#store')) navA('#store').textContent = lang === 'en' ? '🛒 Store' : '🛒 Магазин';
   if (navA('/wiki')) navA('/wiki').textContent = t.nav_wiki;
   if (navA('/updates')) navA('/updates').textContent = t.nav_updates;
   if ($('.btn-nav-acc')) $('.btn-nav-acc').textContent = t.nav_cabinet;
@@ -2123,6 +2200,17 @@ function setLang(lang) {
     featuresTiles[4].querySelector('h3').textContent = t.features_share_h3;
     featuresTiles[4].querySelector('p').textContent = t.features_share_p;
   }
+
+  // Store секція
+  if ($('#storeTitle')) $('#storeTitle').textContent = lang === 'en' ? 'Pixel Village Store' : (lang === 'ru' ? 'Магазин Pixel Village' : 'Магазин Pixel Village');
+  if ($('#storeLead')) $('#storeLead').textContent = lang === 'en'
+    ? 'Support the server and receive gold directly on your in-game account via Tebex.'
+    : (lang === 'ru'
+      ? 'Поддержи сервер и получи золото прямо на свой игровой аккаунт через Tebex.'
+      : 'Підтримай сервер та отримай золото прямо на свій ігровий акаунт через Tebex.');
+  if ($('#storeLabelNick')) $('#storeLabelNick').textContent = t.promo_lbl_nick;
+  if ($('#storeNick')) $('#storeNick').placeholder = t.promo_ph_nick;
+  if (typeof renderStorePackages === 'function') renderStorePackages();
 
   // Promo секція
   if ($('#promoTitle')) $('#promoTitle').textContent = t.promo_h2;
@@ -2264,6 +2352,144 @@ async function checkServerStatus() {
 }
 setInterval(checkServerStatus, 5000);
 checkServerStatus();
+
+// Tebex Store
+let storePackages = [];
+let storeConfigured = false;
+
+function currentStoreLang() {
+  const active = document.querySelector('.lang button.active');
+  return active ? active.getAttribute('data-lang') : 'uk';
+}
+
+function renderStorePackages() {
+  const grid = document.getElementById('storeGrid');
+  if (!grid) return;
+  grid.textContent = '';
+  const lang = currentStoreLang();
+  const buyLabel = lang === 'en' ? 'Buy now' : (lang === 'ru' ? 'Купить' : 'Купити');
+  const goldLabel = lang === 'en' ? 'Gold' : (lang === 'ru' ? 'Золота' : 'Золота');
+
+  if (!storePackages.length) {
+    const empty = document.createElement('p');
+    empty.className = 'store-desc';
+    empty.textContent = lang === 'en' ? 'Loading store packages...' : 'Завантаження товарів магазину...';
+    grid.appendChild(empty);
+    return;
+  }
+
+  for (const pkg of storePackages) {
+    const card = document.createElement('div');
+    card.className = 'store-card';
+
+    const top = document.createElement('div');
+    top.style.display = 'flex';
+    top.style.flexDirection = 'column';
+    top.style.gap = '8px';
+
+    const title = document.createElement('h3');
+    title.textContent = pkg.name || 'Package';
+    top.appendChild(title);
+
+    if (pkg.gold > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'store-gold';
+      badge.textContent = `+${pkg.gold} ${goldLabel}`;
+      top.appendChild(badge);
+    }
+
+    const desc = document.createElement('p');
+    desc.className = 'store-desc';
+    desc.textContent = pkg.description || '';
+
+    const bottom = document.createElement('div');
+    bottom.style.display = 'flex';
+    bottom.style.alignItems = 'center';
+    bottom.style.justifyContent = 'space-between';
+    bottom.style.gap = '12px';
+
+    const price = document.createElement('div');
+    price.className = 'store-price';
+    const numPrice = Number(pkg.price || 0);
+    price.textContent = `${numPrice.toFixed(2)} ${pkg.currency || 'USD'}`;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn p';
+    btn.style.padding = '10px 18px';
+    btn.textContent = buyLabel;
+    btn.onclick = () => startStoreCheckout(pkg.id, btn);
+
+    bottom.appendChild(price);
+    bottom.appendChild(btn);
+
+    card.appendChild(top);
+    card.appendChild(desc);
+    card.appendChild(bottom);
+    grid.appendChild(card);
+  }
+}
+
+async function loadStorePackages() {
+  try {
+    const res = await fetch(API_URL + '/api/store/packages');
+    const data = await res.json();
+    storeConfigured = !!data.configured;
+    storePackages = Array.isArray(data.packages) ? data.packages : [];
+    renderStorePackages();
+  } catch (e) {
+    renderStorePackages();
+  }
+}
+
+async function startStoreCheckout(packageId, btn) {
+  const nickInput = document.getElementById('storeNick');
+  const msgBox = document.getElementById('storeMsg');
+  const nick = nickInput ? nickInput.value.trim() : '';
+  if (!nick) {
+    msgBox.className = 'feedback-msg error';
+    msgBox.textContent = 'Будь ласка, введіть ваш ігровий нікнейм!';
+    if (nickInput) nickInput.focus();
+    return;
+  }
+  btn.disabled = true;
+  msgBox.className = 'feedback-msg';
+  msgBox.textContent = 'Створюємо замовлення в Tebex...';
+  try {
+    const res = await fetch(API_URL + '/api/store/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: nick, package_id: packageId })
+    });
+    const d = await res.json();
+    if (d.success && d.checkout_url) {
+      window.location.href = d.checkout_url;
+    } else {
+      msgBox.className = 'feedback-msg error';
+      msgBox.textContent = d.message || 'Не вдалося відкрити оплату Tebex.';
+    }
+  } catch (err) {
+    msgBox.className = 'feedback-msg error';
+    msgBox.textContent = 'Помилка підключення до сервера.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+(function checkStoreReturnStatus() {
+  const params = new URLSearchParams(window.location.search);
+  const st = params.get('store');
+  const msgBox = document.getElementById('storeMsg');
+  if (!msgBox || !st) return;
+  if (st === 'success') {
+    msgBox.className = 'feedback-msg success';
+    msgBox.textContent = 'Дякуємо за покупку! Золото буде зараховано на ваш акаунт протягом кількох секунд.';
+  } else if (st === 'cancel') {
+    msgBox.className = 'feedback-msg error';
+    msgBox.textContent = 'Оплату скасовано.';
+  }
+})();
+
+loadStorePackages();
 
 // Promo Code Redemption
 document.getElementById('btnRedeem').onclick = async function() {

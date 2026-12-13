@@ -323,6 +323,22 @@ pub async fn init_db() -> Result<SqlitePool, sqlx::Error> {
     .execute(&pool)
     .await?;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS tebex_orders (
+            tx_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            account_email TEXT NOT NULL,
+            gold_granted INTEGER NOT NULL,
+            amount TEXT NOT NULL,
+            currency TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+        "#
+    )
+    .execute(&pool)
+    .await?;
+
     // Add multilang columns (ignore errors if they already exist)
     let _ = sqlx::query("ALTER TABLE game_updates ADD COLUMN title_en TEXT DEFAULT ''").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE game_updates ADD COLUMN description_en TEXT DEFAULT ''").execute(&pool).await;
@@ -2237,4 +2253,30 @@ pub async fn claim_quest_reward(pool: &SqlitePool, email: &str, idx: u8) -> Resu
         .execute(pool)
         .await?;
     Ok(Some((state, reward)))
+}
+
+/// Записує завершений платіж Tebex ідемпотентно. Повертає `true`, якщо транзакція нова.
+pub async fn record_tebex_payment(
+    pool: &SqlitePool,
+    tx_id: &str,
+    username: &str,
+    account_email: &str,
+    gold_granted: u32,
+    amount: &str,
+    currency: &str,
+) -> Result<bool, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let res = sqlx::query(
+        "INSERT OR IGNORE INTO tebex_orders (tx_id, username, account_email, gold_granted, amount, currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    .bind(tx_id.trim())
+    .bind(username.trim())
+    .bind(account_email.trim().to_lowercase())
+    .bind(gold_granted as i64)
+    .bind(amount.trim())
+    .bind(currency.trim())
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
 }

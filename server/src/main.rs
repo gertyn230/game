@@ -670,6 +670,9 @@ async fn main() {
         .route("/api/account/discord-unlink", post(api_account_discord_unlink))
         .route("/api/account/discord-status", get(api_account_discord_status))
         .route("/api/promo/redeem", post(api_redeem_promo))
+        .route("/api/store/packages", get(api_store_packages))
+        .route("/api/store/checkout", post(api_store_checkout))
+        .route("/api/tebex/webhook", post(api_tebex_webhook))
         .route("/api/ticket/create", post(api_create_ticket))
         .route("/api/admin/config", get(api_get_config))
         .route("/api/admin/config/set", post(api_set_config))
@@ -3582,4 +3585,296 @@ async fn api_admin_event_stop(State(app): State<App>, headers: HeaderMap) -> Res
     }
 
     Json(serde_json::json!({ "success": true, "message": "Івент зупинено" })).into_response()
+}
+
+// ---------------------------------------------------------------------------
+// Магазин (Tebex Headless API + Webhook)
+// ---------------------------------------------------------------------------
+
+fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    const BLOCK: usize = 64;
+    let mut k_pad = [0u8; BLOCK];
+    if key.len() > BLOCK {
+        let hashed = Sha256::digest(key);
+        k_pad[..32].copy_from_slice(&hashed);
+    } else {
+        k_pad[..key.len()].copy_from_slice(key);
+    }
+
+    let mut inner = [0x36u8; BLOCK];
+    let mut outer = [0x5cu8; BLOCK];
+    for i in 0..BLOCK {
+        inner[i] ^= k_pad[i];
+        outer[i] ^= k_pad[i];
+    }
+
+    let mut h_in = Sha256::new();
+    h_in.update(&inner);
+    h_in.update(data);
+    let inner_digest = h_in.finalize();
+
+    let mut h_out = Sha256::new();
+    h_out.update(&outer);
+    h_out.update(&inner_digest);
+    hex::encode(h_out.finalize())
+}
+
+fn verify_tebex_signature(secret: &str, raw_body: &[u8], sig_header: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let body_hash = hex::encode(Sha256::digest(raw_body));
+    let computed = hmac_sha256_hex(secret.as_bytes(), body_hash.as_bytes());
+    constant_time_compare(&computed, sig_header.trim())
+}
+
+fn resolve_package_gold(pkg_id: i64, name: &str) -> u32 {
+    if let Ok(map_str) = std::env::var("TEBEX_GOLD_MAP") {
+        for entry in map_str.split(',') {
+            let parts: Vec<&str> = entry.split(|c| c == ':' || c == '=').collect();
+            if parts.len() == 2 {
+                if let (Ok(id), Ok(gold)) = (parts[0].trim().parse::<i64>(), parts[1].trim().parse::<u32>()) {
+                    if id == pkg_id {
+                        return gold.min(1_000_000);
+                    }
+                }
+            }
+        }
+    }
+    let digits: String = name
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
+    digits.parse::<u32>().unwrap_or(0).min(1_000_000)
+}
+
+fn strip_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+async fn api_store_packages() -> Response {
+    let token = std::env::var("TEBEX_PUBLIC_TOKEN").unwrap_or_default().trim().to_string();
+    if token.is_empty() {
+        return Json(serde_json::json!({
+            "configured": false,
+            "packages": [
+                { "id": 1, "name": "100 Золота", "gold": 100, "price": 1.99, "currency": "USD", "description": "Стартовий мішечок золота для швидкого розвитку на сервері." },
+                { "id": 2, "name": "500 Золота", "gold": 500, "price": 6.99, "currency": "USD", "description": "Популярний набір: вистачить на інструменти, броню та торгівлю." },
+                { "id": 3, "name": "1500 Золота", "gold": 1500, "price": 14.99, "currency": "USD", "description": "Максимальна вигода для розвитку поселення та підтримки проєкту." }
+            ]
+        })).into_response();
+    }
+
+    let url = format!("https://headless.tebex.io/api/accounts/{}/packages", urlencoding::encode(&token));
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().unwrap_or_else(|_| reqwest::Client::new());
+    let resp = match client.get(&url).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "configured": true, "error": format!("Tebex API error: {}", e), "packages": [] }))).into_response();
+        }
+    };
+
+    let json: serde_json::Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) => {
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "configured": true, "error": format!("Invalid Tebex response: {}", e), "packages": [] }))).into_response();
+        }
+    };
+
+    let items = json.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+    let packages: Vec<serde_json::Value> = items.into_iter().filter_map(|p| {
+        let id = p.get("id")?.as_i64()?;
+        let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("Package").to_string();
+        let desc = strip_html_tags(p.get("description").and_then(|v| v.as_str()).unwrap_or(""));
+        let price = p.get("total_price").or_else(|| p.get("base_price")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let currency = p.get("currency").and_then(|v| v.as_str()).unwrap_or("USD").to_string();
+        let image = p.get("image").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let gold = resolve_package_gold(id, &name);
+        Some(serde_json::json!({
+            "id": id,
+            "name": name,
+            "gold": gold,
+            "price": price,
+            "currency": currency,
+            "description": desc,
+            "image": image,
+        }))
+    }).collect();
+
+    Json(serde_json::json!({ "configured": true, "packages": packages })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct StoreCheckoutReq {
+    username: String,
+    package_id: i64,
+}
+
+async fn api_store_checkout(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(req): Json<StoreCheckoutReq>,
+) -> Response {
+    let token = std::env::var("TEBEX_PUBLIC_TOKEN").unwrap_or_default().trim().to_string();
+    if token.is_empty() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "success": false, "message": "Магазин ще підключається (очікуємо Tebex API ключ)." })),
+        ).into_response();
+    }
+
+    let username = req.username.trim().to_string();
+    if username.is_empty() || username.chars().count() > MAX_NAME_CHARS {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "message": "Вкажіть коректний нікнейм у грі." })),
+        ).into_response();
+    }
+
+    if db::find_email_by_username(&app.db, &username).await.is_none() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "success": false, "message": "Гравця з таким нікнеймом не знайдено. Спочатку створіть акаунт у грі!" })),
+        ).into_response();
+    }
+
+    let client_ip = get_client_ip(&headers);
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().unwrap_or_else(|_| reqwest::Client::new());
+
+    let mut basket_body = serde_json::json!({
+        "complete_url": "https://pixel-village.online/?store=success#store",
+        "cancel_url": "https://pixel-village.online/?store=cancel#store",
+        "custom": { "username": username }
+    });
+    if client_ip.parse::<std::net::IpAddr>().is_ok() {
+        basket_body["ip_address"] = serde_json::json!(client_ip);
+    }
+
+    let basket_url = format!("https://headless.tebex.io/api/accounts/{}/baskets", urlencoding::encode(&token));
+    let basket_resp = match client.post(&basket_url).json(&basket_body).send().await {
+        Ok(r) => r,
+        Err(e) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": format!("Помилка з'єднання з Tebex: {}", e) }))).into_response(),
+    };
+    let basket_json: serde_json::Value = match basket_resp.json().await {
+        Ok(v) => v,
+        Err(e) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": format!("Помилка відповіді Tebex: {}", e) }))).into_response(),
+    };
+
+    let Some(ident) = basket_json.pointer("/data/ident").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
+        let err_msg = basket_json.get("detail").or_else(|| basket_json.get("message")).and_then(|v| v.as_str()).unwrap_or("Не вдалося створити кошик Tebex.");
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": err_msg }))).into_response();
+    };
+
+    let pkg_url = format!("https://headless.tebex.io/api/baskets/{}/packages", urlencoding::encode(&ident));
+    let pkg_resp = match client.post(&pkg_url).json(&serde_json::json!({ "package_id": req.package_id, "quantity": 1 })).send().await {
+        Ok(r) => r,
+        Err(e) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": format!("Помилка додавання товару: {}", e) }))).into_response(),
+    };
+    let pkg_json: serde_json::Value = match pkg_resp.json().await {
+        Ok(v) => v,
+        Err(e) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": format!("Помилка відповіді Tebex: {}", e) }))).into_response(),
+    };
+
+    let checkout_url = pkg_json
+        .pointer("/data/links/checkout")
+        .or_else(|| basket_json.pointer("/data/links/checkout"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    match checkout_url {
+        Some(url) => Json(serde_json::json!({ "success": true, "checkout_url": url })).into_response(),
+        None => {
+            let err_msg = pkg_json.get("detail").or_else(|| pkg_json.get("message")).and_then(|v| v.as_str()).unwrap_or("Tebex не повернув посилання на оплату.");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": err_msg }))).into_response()
+        }
+    }
+}
+
+async fn api_tebex_webhook(
+    State(app): State<App>,
+    headers: HeaderMap,
+    raw_body: axum::body::Bytes,
+) -> Response {
+    let secret = std::env::var("TEBEX_WEBHOOK_SECRET").unwrap_or_default().trim().to_string();
+    if secret.is_empty() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "TEBEX_WEBHOOK_SECRET not configured").into_response();
+    }
+
+    let sig = headers.get("x-signature").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if sig.is_empty() || !verify_tebex_signature(&secret, &raw_body, sig) {
+        return (StatusCode::FORBIDDEN, "Invalid signature").into_response();
+    }
+
+    let Ok(event) = serde_json::from_slice::<serde_json::Value>(&raw_body) else {
+        return (StatusCode::BAD_REQUEST, "Invalid JSON").into_response();
+    };
+
+    let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if event_type == "validation.webhook" {
+        let id = event.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        return Json(serde_json::json!({ "id": id })).into_response();
+    }
+
+    if event_type == "payment.completed" {
+        let subject = &event["subject"];
+        let tx_id = subject.get("transaction_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let username = subject.pointer("/custom/username")
+            .or_else(|| subject.pointer("/customer/username/username"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let amount = subject.pointer("/price/amount").map(|v| v.to_string()).unwrap_or_else(|| "0".to_string());
+        let currency = subject.pointer("/price/currency").and_then(|v| v.as_str()).unwrap_or("USD").to_string();
+
+        let mut total_gold: u32 = 0;
+        if let Some(products) = subject.get("products").and_then(|v| v.as_array()) {
+            for prod in products {
+                let pkg_id = prod.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                let pkg_name = prod.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let qty = prod.get("quantity").and_then(|v| v.as_u64()).unwrap_or(1).min(100) as u32;
+                let per_unit = resolve_package_gold(pkg_id, pkg_name);
+                total_gold = total_gold.saturating_add(per_unit.saturating_mul(qty));
+            }
+        }
+
+        if !tx_id.is_empty() && !username.is_empty() && total_gold > 0 {
+            if let Some(email) = db::find_email_by_username(&app.db, &username).await {
+                match db::record_tebex_payment(&app.db, &tx_id, &username, &email, total_gold, &amount, &currency).await {
+                    Ok(true) => {
+                        let mut delivered_online = false;
+                        {
+                            let mut w = app.world.lock().await;
+                            if let Some((_, c)) = w.players.iter_mut().find(|(_, c)| c.account_email.as_deref() == Some(&email)) {
+                                c.account_gold = c.account_gold.saturating_add(total_gold);
+                                reply(c, &ServerMsg::Sold { id: 0, gold: total_gold });
+                                reply(c, &ServerMsg::Err { text: format!("Дякуємо за покупку! Нараховано +{} золота.", total_gold) });
+                                delivered_online = true;
+                            }
+                        }
+                        if delivered_online {
+                            let _ = db::add_account_gold(&app.db, &email, total_gold).await;
+                        } else {
+                            let _ = db::credit_offline_sale_gold(&app.db, &email, total_gold).await;
+                        }
+                        let _ = db::add_log(&app.db, &username, &format!("Tebex оплата {}: +{} золота ({} {})", tx_id, total_gold, amount, currency)).await;
+                    }
+                    Ok(false) => {} // Дубль webhook — ігноруємо
+                    Err(e) => eprintln!("Tebex DB error: {}", e),
+                }
+            }
+        }
+    }
+
+    (StatusCode::OK, "OK").into_response()
 }
