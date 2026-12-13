@@ -934,8 +934,17 @@ async fn main() {
             }
         }
         if ui.menu {
-            ui.scroll_target -= mouse_wheel().1 * 26.0;
-            ui.scroll += (ui.scroll_target - ui.scroll) * (dt * 8.5).min(1.0);
+            let raw_wy = mouse_wheel().1;
+            if raw_wy.abs() > 0.01 {
+                // На Windows miniquad передає WHEEL_DELTA (±120) за один клік коліщатка
+                let normalized = if raw_wy.abs() >= 24.0 {
+                    raw_wy / 120.0
+                } else {
+                    raw_wy.clamp(-3.0, 3.0)
+                };
+                ui.scroll_target -= normalized * 52.0;
+            }
+            ui.scroll += (ui.scroll_target - ui.scroll) * (dt * 10.0).min(1.0);
             if (ui.scroll_target - ui.scroll).abs() < 0.2 {
                 ui.scroll = ui.scroll_target;
             }
