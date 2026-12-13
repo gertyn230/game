@@ -489,11 +489,11 @@ async function checkVersionUpdates() {
 client.once('ready', async () => {
   console.log(`✅ Бот запущений як ${client.user.tag}`);
   try {
-    await client.application.commands.set(commands);
+    await client.application.commands.set([]).catch(() => {});
     for (const guild of client.guilds.cache.values()) {
-      await guild.commands.set([]).catch(() => {});
+      await guild.commands.set(commands);
     }
-    console.log(`✅ Slash-команди зареєстровано (${commands.length} шт.)`);
+    console.log(`✅ Slash-команди зареєстровано миттєво для всіх серверів (${commands.length} шт.)`);
   } catch (err) {
     console.error('⚠️ Помилка реєстрації команд:', err);
   }
@@ -506,7 +506,7 @@ client.once('ready', async () => {
 });
 
 client.on('guildCreate', async guild => {
-  await guild.commands.set([]).catch(() => {});
+  await guild.commands.set(commands).catch(() => {});
 });
 
 client.on('messageCreate', async message => {
