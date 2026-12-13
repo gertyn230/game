@@ -678,6 +678,47 @@ html, body {
   font-weight: 800;
   color: #ffffff;
 }
+.eco-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+  margin-top: 26px;
+}
+.eco-card {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.eco-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.eco-ico {
+  font-size: 30px;
+  line-height: 1;
+}
+.eco-card h3 {
+  margin: 0;
+  font-size: 18px;
+  color: #f8fafc;
+}
+.eco-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+.eco-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
 
 </style>
 </head>
@@ -735,6 +776,24 @@ html, body {
 <div class="t d"><canvas class="ic" data-i="4" data-s="3"></canvas><h3>День і ніч</h3><p>Теплі післяобідні години змінюються спокійними, місячними вечорами.</p></div>
 <div class="t e"><canvas class="ic" data-i="5" data-s="3"></canvas><h3>Ділися своїм світом</h3><p>Роби скріншоти та обмінюйся ідеями з іншими будівельниками.</p></div>
 </div></div></section>
+
+<section class="sheet" id="ecosystem"><div class="in">
+  <h2 id="ecoTitle" style="font-size:clamp(28px,4vw,44px)">Чому Pixel Village особливий?</h2>
+  <p class="lead" id="ecoLead">Єдина екосистема гри, сайту, ринку та месенджерів — усе працює разом у реальному часі.</p>
+  <div class="eco-grid" id="ecoGrid">
+    <div class="eco-card"><div class="eco-ico">🌐</div><h3>Кросплатформеність</h3><p>Грай на Windows, Android, macOS та Linux з одного акаунта зі спільною картою й синхронізацією прогресу.</p></div>
+    <div class="eco-card"><div class="eco-ico">🛒</div><h3>Живий Ринок гравців</h3><p>Продавай здобуті ресурси іншим гравцям і заробляй золото навіть тоді, коли ти офлайн.</p></div>
+    <div class="eco-card"><div class="eco-ico">🎉</div><h3>Світові івенти</h3><p>Золота лихоманка, Метеоритний дощ, Кривавий місяць та святкові події на вихідних.</p></div>
+    <div class="eco-card"><div class="eco-ico">🤖</div><h3>Telegram &amp; Discord боти</h3><p>Перевіряй онлайн, лідерів, ринок, лови рибу в міні-грі та отримуй сповіщення про івенти.</p></div>
+    <div class="eco-card"><div class="eco-ico">🔐</div><h3>Захист і чесна гра</h3><p>Серверне збереження акаунтів, Google-авторизація, анти-дюп захист ринку та шифрований профіль.</p></div>
+    <div class="eco-card"><div class="eco-ico">🌍</div><h3>12 мов та Wiki</h3><p>Повний переклад гри на 12 мов, відкрита База знань, щоденні квести та пряма підтримка розробників.</p></div>
+  </div>
+  <div class="eco-actions">
+    <a class="btn p" id="ecoBtnTg" href="https://t.me/pixel_village_support_bot" target="_blank" rel="noopener">🤖 Telegram Бот</a>
+    <a class="btn g" id="ecoBtnWiki" href="/wiki">📖 База знань (Wiki)</a>
+    <a class="btn g" id="ecoBtnCab" href="/cabinet">👤 Особистий кабінет</a>
+  </div>
+</div></section>
 
 <div class="win"><p id="win2Text">Перетни річку і карта зміниться.</p></div>
 <section class="sheet" id="explore"><div class="in">
@@ -2211,6 +2270,68 @@ function setLang(lang) {
   if ($('#storeLabelNick')) $('#storeLabelNick').textContent = t.promo_lbl_nick;
   if ($('#storeNick')) $('#storeNick').placeholder = t.promo_ph_nick;
   if (typeof renderStorePackages === 'function') renderStorePackages();
+
+  // Ecosystem секція
+  const ecoData = {
+    en: {
+      title: 'Why Pixel Village is Special',
+      lead: 'A unified ecosystem connecting the game, website, player market, and bots in real time.',
+      cards: [
+        ['Cross-Platform Play', 'Play on Windows, Android, macOS, and Linux from one account with cloud-synced progress.'],
+        ['Live Player Market', 'Trade resources with other players and earn gold even while you are offline.'],
+        ['Dynamic World Events', 'Gold Rush, Meteor Shower, Blood Moon, and weekend/holiday server events.'],
+        ['Telegram & Discord Bots', 'Check live online players, market, leaderboard, play fishing minigame, and get event alerts.'],
+        ['Fair Play & Security', 'Server-authoritative economy, Google sign-in, anti-dupe market protection, and encrypted local profile.'],
+        ['12 Languages & Wiki', 'Full 12-language client localization, open Wiki guide, daily quests, and direct support tickets.']
+      ],
+      tg: '🤖 Telegram Bot',
+      wiki: '📖 Knowledge Base (Wiki)',
+      cab: '👤 Player Cabinet'
+    },
+    uk: {
+      title: 'Чому Pixel Village особливий?',
+      lead: 'Єдина екосистема гри, сайту, ринку та месенджерів — усе працює разом у реальному часі.',
+      cards: [
+        ['Кросплатформеність', 'Грай на Windows, Android, macOS та Linux з одного акаунта зі спільною картою й синхронізацією прогресу.'],
+        ['Живий Ринок гравців', 'Продавай здобуті ресурси іншим гравцям і заробляй золото навіть тоді, коли ти офлайн.'],
+        ['Світові івенти', 'Золота лихоманка, Метеоритний дощ, Кривавий місяць та святкові події на вихідних.'],
+        ['Telegram & Discord боти', 'Перевіряй онлайн, лідерів, ринок, лови рибу в міні-грі та отримуй сповіщення про івенти.'],
+        ['Захист і чесна гра', 'Серверне збереження акаунтів, Google-авторизація, анти-дюп захист ринку та шифрований профіль.'],
+        ['12 мов та Wiki', 'Повний переклад гри на 12 мов, відкрита База знань, щоденні квести та пряма підтримка розробників.']
+      ],
+      tg: '🤖 Telegram Бот',
+      wiki: '📖 База знань (Wiki)',
+      cab: '👤 Особистий кабінет'
+    },
+    ru: {
+      title: 'Почему Pixel Village особенный?',
+      lead: 'Единая экосистема игры, сайта, рынка и мессенджеров — всё работает вместе в реальном времени.',
+      cards: [
+        ['Кроссплатформенность', 'Играй на Windows, Android, macOS и Linux с одного аккаунта с общим миром и синхронизацией прогресса.'],
+        ['Живой Рынок игроков', 'Продавай ресурсы другим игрокам и зарабатывай золото даже когда ты офлайн.'],
+        ['Мировые ивенты', 'Золотая лихорадка, Метеоритный дождь, Кровавая луна и праздничные события по выходным.'],
+        ['Telegram и Discord боты', 'Смотри онлайн, лидеров, рынок, играй в рыбалку и получай уведомления об ивентах.'],
+        ['Защита и честная игра', 'Серверное сохранение аккаунтов, вход через Google, анти-дюп защита рынка и шифрованный профиль.'],
+        ['12 языков и Wiki', 'Полный перевод игры на 12 языков, открытая База знаний, ежедневные квесты и тикеты поддержки.']
+      ],
+      tg: '🤖 Telegram Бот',
+      wiki: '📖 База знаний (Wiki)',
+      cab: '👤 Личный кабинет'
+    }
+  };
+  const ed = ecoData[lang] || ecoData.uk;
+  if ($('#ecoTitle')) $('#ecoTitle').textContent = ed.title;
+  if ($('#ecoLead')) $('#ecoLead').textContent = ed.lead;
+  const ecoCards = $$('#ecoGrid .eco-card');
+  ed.cards.forEach((c, idx) => {
+    if (ecoCards[idx]) {
+      ecoCards[idx].querySelector('h3').textContent = c[0];
+      ecoCards[idx].querySelector('p').textContent = c[1];
+    }
+  });
+  if ($('#ecoBtnTg')) $('#ecoBtnTg').textContent = ed.tg;
+  if ($('#ecoBtnWiki')) $('#ecoBtnWiki').textContent = ed.wiki;
+  if ($('#ecoBtnCab')) $('#ecoBtnCab').textContent = ed.cab;
 
   // Promo секція
   if ($('#promoTitle')) $('#promoTitle').textContent = t.promo_h2;
