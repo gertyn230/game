@@ -3835,17 +3835,27 @@ async fn api_tebex_webhook(
         let tx_id = subject.get("transaction_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let username = subject.pointer("/custom/username")
             .or_else(|| subject.pointer("/customer/username/username"))
+            .or_else(|| subject.pointer("/customer/username"))
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .trim()
             .to_string();
-        let amount = subject.pointer("/price/amount").map(|v| v.to_string()).unwrap_or_else(|| "0".to_string());
-        let currency = subject.pointer("/price/currency").and_then(|v| v.as_str()).unwrap_or("USD").to_string();
+        let amount = subject.pointer("/price/amount")
+            .or_else(|| subject.get("price"))
+            .map(|v| v.to_string().trim_matches('"').to_string())
+            .unwrap_or_else(|| "0".to_string());
+        let currency = subject.pointer("/price/currency")
+            .or_else(|| subject.pointer("/currency/iso_code"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("USD")
+            .to_string();
 
         let mut total_gold: u32 = 0;
         if let Some(products) = subject.get("products").and_then(|v| v.as_array()) {
             for prod in products {
-                let pkg_id = prod.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                let pkg_id = prod.get("id")
+                    .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+                    .unwrap_or(0);
                 let pkg_name = prod.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 let qty = prod.get("quantity").and_then(|v| v.as_u64()).unwrap_or(1).min(100) as u32;
                 let per_unit = resolve_package_gold(pkg_id, pkg_name);
@@ -3882,4 +3892,70 @@ async fn api_tebex_webhook(
     }
 
     (StatusCode::OK, "OK").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tebex_signature_and_gold_resolution() {
+        use sha2::{Digest, Sha256};
+        let secret = "test_secret_123";
+        let body = br#"{"id":"evt_1","type":"payment.completed"}"#;
+        let body_hash = hex::encode(Sha256::digest(body));
+        let sig = hmac_sha256_hex(secret.as_bytes(), body_hash.as_bytes());
+        assert!(verify_tebex_signature(secret, body, &sig));
+        assert!(!verify_tebex_signature(secret, br#"{"id":"evt_2"}"#, &sig));
+
+        assert_eq!(resolve_package_gold(7875966, "100 Gold"), 100);
+        assert_eq!(resolve_package_gold(7875967, "500 Золота"), 500);
+    }
+
+    #[tokio::test]
+    async fn tebex_payment_grants_gold_once_and_ignores_duplicate() {
+        let db_path = std::env::temp_dir().join(format!("pv_tebex_test_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db_path);
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+        std::env::set_var("DATABASE_URL", &url);
+        let pool = db::init_db().await.expect("init_db");
+
+        sqlx::query("INSERT INTO accounts (email, password_hash, username, gold, created_at, last_login) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind("buyer@example.com")
+            .bind("hash")
+            .bind("BuyerOne")
+            .bind(50i64)
+            .bind(1i64)
+            .bind(1i64)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let email = db::find_email_by_username(&pool, "BuyerOne").await.unwrap();
+        assert_eq!(email, "buyer@example.com");
+
+        let gold = resolve_package_gold(7875966, "100 Gold");
+        assert_eq!(gold, 100);
+
+        let is_new = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, gold, "1.19", "USD").await.unwrap();
+        assert!(is_new);
+        db::credit_offline_sale_gold(&pool, &email, gold).await.unwrap();
+
+        // Duplicate webhook must not credit again
+        let is_dup = db::record_tebex_payment(&pool, "tbx-123", "BuyerOne", &email, gold, "1.19", "USD").await.unwrap();
+        assert!(!is_dup);
+
+        let claimed = db::claim_pending_gold(&pool, &email).await.unwrap();
+        assert_eq!(claimed, 100);
+
+        let total: i64 = sqlx::query_scalar("SELECT gold FROM accounts WHERE email = ?")
+            .bind(&email)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(total, 150);
+
+        drop(pool);
+        let _ = std::fs::remove_file(&db_path);
+    }
 }
