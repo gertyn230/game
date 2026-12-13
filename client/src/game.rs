@@ -56,17 +56,27 @@ pub struct Mob {
     pub py: f32,
 }
 
-impl Mob {
-    pub fn new(kind: MobKind, x: f32, y: f32) -> Mob {
-        let hp = match kind {
+impl MobKind {
+    pub fn max_hp(self) -> f32 {
+        match self {
             MobKind::Rabbit => 2.0,
             MobKind::Wolf => 5.0,
             MobKind::Pet => 9.0,
             MobKind::Deer => 4.0,
             MobKind::Bear => 12.0,
             MobKind::Fox => 3.0,
-        };
+        }
+    }
+}
+
+impl Mob {
+    pub fn new(kind: MobKind, x: f32, y: f32) -> Mob {
+        let hp = kind.max_hp();
         Mob { kind, x, y, hp, dead: 0.0, cut: false, calm: 0.0, trust: 0, hit: 0.0, vx: 0.0, vy: 0.0, t: 0.0, fl: false, mv: false, flash: 0.0, px: x, py: y }
+    }
+
+    pub fn max_hp(&self) -> f32 {
+        self.kind.max_hp()
     }
 }
 
@@ -128,6 +138,7 @@ pub enum HitOutcome {
     HitMob {
         kind: MobKind,
         hp: f32,
+        dmg: f32,
         x: f32,
         y: f32,
         killed: bool,
@@ -634,6 +645,7 @@ impl Game {
             return HitOutcome::HitMob {
                 kind,
                 hp: self.mobs[i].hp,
+                dmg,
                 x: mx,
                 y: my,
                 killed,

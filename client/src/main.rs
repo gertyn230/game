@@ -172,6 +172,15 @@ struct FloatingText {
     color: Color,
 }
 
+fn fmt_hp(v: f32) -> String {
+    let clamped = v.max(0.0);
+    if (clamped - clamped.round()).abs() < 0.05 {
+        format!("{:.0}", clamped.round())
+    } else {
+        format!("{:.1}", clamped)
+    }
+}
+
 fn spawn_hit_feedback(
     outcome: HitOutcome,
     floating_texts: &mut Vec<FloatingText>,
@@ -191,9 +200,22 @@ fn spawn_hit_feedback(
                 });
             }
         }
+        HitOutcome::HitMob { dmg, killed, x, y, .. } => {
+            floating_texts.push(FloatingText {
+                text: format!("-{}", fmt_hp(dmg)),
+                x,
+                y: y - 0.55,
+                t: now,
+                color: if killed {
+                    Color::from_rgba(255, 200, 70, 255)
+                } else {
+                    Color::from_rgba(255, 85, 85, 255)
+                },
+            });
+        }
         HitOutcome::Butchered { x, y, .. } => {
             floating_texts.push(FloatingText {
-                text: format!("🍖 {}", texts.corpse_butchered),
+                text: texts.corpse_butchered.to_string(),
                 x,
                 y: y - 0.5,
                 t: now,
@@ -1788,6 +1810,7 @@ async fn main() {
             let p = ((now - f.t) / 0.26) as f32;
             (f.tool > 0 && (0.0..1.0).contains(&p)).then_some((f.tool, p))
         });
+        let mut mob_bars: Vec<(f32, f32, f32, f32)> = Vec::new();
         for pass in 0..2 {
             for ty in y0..=y1 {
                 if (pass == 0) != (ty <= me_row) {
@@ -1806,8 +1829,17 @@ async fn main() {
                     for m in &g.mobs {
                         let (sx, sy) = wp(m.x, m.y);
                         draw_mob(m, sx, sy, u, now);
+                        let max_hp = m.max_hp();
+                        let show_hp = m.dead == 0.0
+                            && (m.hp < max_hp
+                                || now - m.flash < 3.5
+                                || (m.x - g.x).hypot(m.y - g.y) < 3.5);
+                        if show_hp {
+                            mob_bars.push((sx, sy, m.hp, max_hp));
+                        }
                         if m.kind == game::MobKind::Pet && m.dead == 0.0 {
-                            labels.push((texts.pet_friend.into(), sx, sy - 11.0 * u, WHITE));
+                            let y_off = if show_hp { 17.5 * u } else { 11.0 * u };
+                            labels.push((texts.pet_friend.into(), sx, sy - y_off, WHITE));
                         }
                     }
                     for o in others.values() {
@@ -1841,7 +1873,32 @@ async fn main() {
         // Малюємо частинки з правильною конвертацією координат
         g.particles.draw(|wx, wy| wp(wx, wy), u);
 
-        // Малювання плаваючих текстів (отримані ресурси)
+        // Індикатори HP над мобами
+        for (sx, sy, hp, max_hp) in mob_bars {
+            let bw = (14.0 * u).max(34.0);
+            let bh = (2.2 * u).max(5.0);
+            let bx = sx - bw * 0.5;
+            let by = sy - 11.5 * u;
+            let frac = (hp / max_hp.max(0.01)).clamp(0.0, 1.0);
+            let fill_col = if frac > 0.6 {
+                Color::from_rgba(74, 222, 128, 255)
+            } else if frac > 0.3 {
+                Color::from_rgba(250, 204, 21, 255)
+            } else {
+                Color::from_rgba(248, 113, 113, 255)
+            };
+            draw_rectangle(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0, ha(0x090d14, 0.85));
+            draw_rectangle(bx, by, bw, bh, ha(0x1e293b, 0.9));
+            if frac > 0.0 {
+                draw_rectangle(bx, by, bw * frac, bh, fill_col);
+            }
+            let hp_lbl = format!("{}/{}", fmt_hp(hp), fmt_hp(max_hp));
+            let hp_fs = (fs * 0.62).max(11.0);
+            text_c(&font, &hp_lbl, sx + 1.0, by - 2.0, hp_fs, ha(0x000000, 0.8));
+            text_c(&font, &hp_lbl, sx, by - 3.0, hp_fs, WHITE);
+        }
+
+        // Малювання плаваючих текстів (отримані ресурси та урон)
         floating_texts.retain(|ft| (now - ft.t) < 1.3);
         for ft in &floating_texts {
             let age = (now - ft.t) as f32;

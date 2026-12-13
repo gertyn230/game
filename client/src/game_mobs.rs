@@ -364,6 +364,7 @@ impl Game {
         for (target_idx, dmg) in pet_hits {
             if let Some(target) = self.mobs.get_mut(target_idx) {
                 target.hp -= dmg;
+                target.flash = now;
                 if target.hp <= 0.0 {
                     target.dead = now;
                 }
