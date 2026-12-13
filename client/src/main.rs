@@ -914,7 +914,8 @@ async fn main() {
                     }
                     if let Some((sid, ly)) = scroll_id {
                         if sid == id {
-                            ui.scroll -= pos.y - ly;
+                            ui.scroll_target -= pos.y - ly;
+                            ui.scroll = ui.scroll_target;
                             scroll_id = Some((sid, pos.y));
                         }
                     }
@@ -933,7 +934,11 @@ async fn main() {
             }
         }
         if ui.menu {
-            ui.scroll -= mouse_wheel().1 * 40.0;
+            ui.scroll_target -= mouse_wheel().1 * 48.0;
+            ui.scroll += (ui.scroll_target - ui.scroll) * (dt * 14.0).min(1.0);
+            if (ui.scroll_target - ui.scroll).abs() < 0.2 {
+                ui.scroll = ui.scroll_target;
+            }
         }
         let typing = (ui.menu && ui.tab == 5) || name_edit.is_some() || chat_open;
         if ui.menu && ui.tab == 5 {
@@ -1221,7 +1226,7 @@ async fn main() {
                 Cmd::Bridge => g.bridge(now, texts),
                 Cmd::Menu => {
                     ui.menu = !ui.menu;
-                    ui.scroll = 0.0;
+                    ui.reset_scroll();
                 }
                 Cmd::Inventory => {
                     if ui.menu && ui.tab == 0 {
@@ -1229,7 +1234,7 @@ async fn main() {
                     } else {
                         ui.menu = true;
                         ui.tab = 0; // Відкрити вкладку "Інвентар"
-                        ui.scroll = 0.0;
+                        ui.reset_scroll();
                     }
                 }
                 Cmd::CraftMenu => {
@@ -1238,7 +1243,7 @@ async fn main() {
                     } else {
                         ui.menu = true;
                         ui.tab = 1; // Відкрити вкладку "Крафт"
-                        ui.scroll = 0.0;
+                        ui.reset_scroll();
                     }
                 }
                 Cmd::Settings => {
@@ -1246,7 +1251,7 @@ async fn main() {
                     ui.tab = 4; // Відкрити вкладку "Налаштування"
                     ui.settings_subtab = 0;
                     ui.rebinding = None;
-                    ui.scroll = 0.0;
+                    ui.reset_scroll();
                 }
                 Cmd::SettingsSubtab(s) => {
                     ui.settings_subtab = s;
@@ -1315,7 +1320,7 @@ async fn main() {
                 }
                 Cmd::Tab(t) => {
                     ui.tab = t;
-                    ui.scroll = 0.0;
+                    ui.reset_scroll();
                 }
                 Cmd::Craft(i) => {
                     g.craft(i, now, texts);
@@ -2906,7 +2911,7 @@ fn draw_menu(
         ui.button(font, r, t, Cmd::Tab(i as u8), true, if ui.tab == i as u8 { 0x2f7d36 } else { 0x4a4f44 }, fs);
     }
     ui.button(font, Rect::new(p.x + p.w - pad - fs * 6.5, p.y + pad, fs * 6.5, fs * 2.4), texts.close, Cmd::Close, true, 0x8a3b2e, fs);
-    let body = Rect::new(p.x + pad, p.y + pad * 2.0 + fs * 2.4, p.w - pad * 2.0, p.h - pad * 3.0 - fs * 2.4);
+    let body = Rect::new(p.x + pad, p.y + pad * 2.0 + fs * 2.4, p.w - pad * 2.0, (p.h - pad * 4.0 - fs * 4.4).max(fs * 6.0));
     let rh = fs * 3.2;
     match ui.tab {
         0 => {
@@ -2940,7 +2945,9 @@ fn draw_menu(
             let grid_h = inv_panel.h - fs * 2.8;
             let total_rows = (active_items.len() + slot_cols - 1) / slot_cols;
             let content_h = total_rows as f32 * (slot_h + pad);
-            ui.scroll = ui.scroll.clamp(0.0, (content_h - grid_h).max(0.0));
+            let max_scroll = (content_h - grid_h).max(0.0);
+            ui.scroll_target = ui.scroll_target.clamp(0.0, max_scroll);
+            ui.scroll = ui.scroll.clamp(0.0, max_scroll);
 
             if active_items.is_empty() {
                 text_c(font, texts.empty_inv_label, inv_panel.x + inv_panel.w / 2.0, inv_panel.y + inv_panel.h / 2.0, fs * 1.0, ha(0xffffff, 0.5));
@@ -3054,10 +3061,25 @@ fn draw_menu(
                 }
             }
             let content = order.len() as f32 * rh;
-            ui.scroll = ui.scroll.clamp(0.0, (content - body.h).max(0.0));
+            let max_scroll = (content - body.h).max(0.0);
+            ui.scroll_target = ui.scroll_target.clamp(0.0, max_scroll);
+            ui.scroll = ui.scroll.clamp(0.0, max_scroll);
+
+            let sb_w = if max_scroll > 0.0 { 10.0 } else { 0.0 };
+            let list_rect = Rect::new(body.x, body.y, body.w - sb_w, body.h);
+            let dpi = macroquad::miniquad::window::dpi_scale();
+            unsafe {
+                get_internal_gl().quad_gl.scissor(Some((
+                    (list_rect.x * dpi).round() as i32,
+                    (list_rect.y * dpi).round() as i32,
+                    (list_rect.w * dpi).round().max(1.0) as i32,
+                    (list_rect.h * dpi).round().max(1.0) as i32,
+                )));
+            }
+
             for (row, &ri) in order.iter().enumerate() {
-                let y = body.y + row as f32 * rh - ui.scroll;
-                if y < body.y || y + rh > body.y + body.h {
+                let y = list_rect.y + row as f32 * rh - ui.scroll;
+                if y + rh <= list_rect.y || y >= list_rect.y + list_rect.h {
                     continue;
                 }
                 let r = &RECIPES[ri];
@@ -3068,16 +3090,16 @@ fn draw_menu(
                 } else {
                     ha(if row % 2 == 0 { 0x232521 } else { 0x1c1e1a }, 0.88)
                 };
-                draw_rectangle(body.x, y, body.w, rh - 4.0, row_bg);
-                draw_rectangle_lines(body.x, y, body.w, rh - 4.0, 1.0, ha(0xffffff, if can { 0.15 } else { 0.05 }));
+                draw_rectangle(list_rect.x, y, list_rect.w, rh - 4.0, row_bg);
+                draw_rectangle_lines(list_rect.x, y, list_rect.w, rh - 4.0, 1.0, ha(0xffffff, if can { 0.15 } else { 0.05 }));
 
                 // Ліва кольорова смужка
                 let status_color = if can { 0x58b85f } else { 0x4a4f44 };
-                draw_rectangle(body.x, y, 4.0, rh - 4.0, hx(status_color));
+                draw_rectangle(list_rect.x, y, 4.0, rh - 4.0, hx(status_color));
 
                 // Іконка результату крафту
                 let icon_size = fs * 1.8;
-                let icon_x = body.x + pad + 4.0;
+                let icon_x = list_rect.x + pad + 4.0;
                 let icon_y = y + (rh - 4.0 - icon_size) / 2.0;
                 match r.out {
                     Out::Item(it, _) => {
@@ -3124,10 +3146,30 @@ fn draw_menu(
                 }
                 text(font, &extra, text_start_x, y + fs * 2.45, fs * 0.82, ha(0xffffff, if can { 0.85 } else { 0.45 }));
 
-                // Кнопка створити
+                // Кнопка створити (клікабельна тільки в межах видимого списку)
                 let btn_w = fs * 7.0;
                 let btn_h = rh - 12.0;
-                ui.button(font, Rect::new(body.x + body.w - btn_w - pad * 0.5, y + 4.0, btn_w, btn_h), texts.make, Cmd::Craft(ri), can, 0x2f7d36, fs);
+                let btn_rect = Rect::new(list_rect.x + list_rect.w - btn_w - pad * 0.5, y + 4.0, btn_w, btn_h);
+                if btn_rect.y >= list_rect.y - 2.0 && btn_rect.y + btn_rect.h <= list_rect.y + list_rect.h + 2.0 {
+                    ui.button(font, btn_rect, texts.make, Cmd::Craft(ri), can, 0x2f7d36, fs);
+                } else {
+                    // Малюємо візуально під обрізкою, без реєстрації кліку за межами списку
+                    let col = if can { hx(0x2f7d36) } else { ha(0x444444, 0.7) };
+                    draw_rectangle(btn_rect.x, btn_rect.y, btn_rect.w, btn_rect.h, col);
+                    text_c(font, texts.make, btn_rect.x + btn_rect.w * 0.5, btn_rect.y + btn_rect.h * 0.65, fs, WHITE);
+                }
+            }
+
+            unsafe {
+                get_internal_gl().quad_gl.scissor(None);
+            }
+
+            if max_scroll > 0.0 {
+                let track_x = body.x + body.w - 6.0;
+                draw_rectangle(track_x, body.y, 5.0, body.h, ha(0xffffff, 0.08));
+                let thumb_h = (body.h * (body.h / content)).clamp(24.0, body.h);
+                let thumb_y = body.y + (ui.scroll / max_scroll) * (body.h - thumb_h);
+                draw_rectangle(track_x, thumb_y, 5.0, thumb_h, ha(0x58b85f, 0.85));
             }
         }
         2 => {
@@ -3159,7 +3201,9 @@ fn draw_menu(
             let list = Rect::new(body.x, top, body.w, body.y + body.h - top);
             let rh2 = fs * 2.6;
             let content = market.len() as f32 * rh2;
-            ui.scroll = ui.scroll.clamp(0.0, (content - list.h).max(0.0));
+            let max_scroll = (content - list.h).max(0.0);
+            ui.scroll_target = ui.scroll_target.clamp(0.0, max_scroll);
+            ui.scroll = ui.scroll.clamp(0.0, max_scroll);
             if market.is_empty() {
                 text(font, texts.market_empty, list.x, list.y + fs * 1.2, fs * 0.9, ha(0xffffff, 0.6));
             }

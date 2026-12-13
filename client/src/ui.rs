@@ -86,6 +86,7 @@ pub struct Ui {
     pub settings_subtab: u8,
     pub rebinding: Option<crate::settings::RebindAction>,
     pub scroll: f32,
+    pub scroll_target: f32,
     pub panel: Rect,
     pub mk_item: usize,
     pub mk_qty: u32,
@@ -96,6 +97,10 @@ pub struct Ui {
 impl Ui {
     pub fn new() -> Ui {
         Ui { mk_qty: 1, mk_price: 5, ..Default::default() }
+    }
+    pub fn reset_scroll(&mut self) {
+        self.scroll = 0.0;
+        self.scroll_target = 0.0;
     }
     pub fn begin(&mut self) {
         self.next.clear();
