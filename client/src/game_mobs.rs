@@ -77,6 +77,7 @@ fn wander_speed(kind: MobKind) -> f32 {
         MobKind::Wolf => 0.7,
         MobKind::Bear => 0.55,
         MobKind::Pet => 0.8,
+        MobKind::Boss => 0.65,
     }
 }
 
@@ -213,6 +214,22 @@ impl Game {
                         if d > 0.9 {
                             let chase_ang = dy.atan2(dx);
                             let (vx, vy) = find_steered_velocity(map, bridges, houses, m.x, m.y, chase_ang, 1.2, now);
+                            m.vx = vx;
+                            m.vy = vy;
+                        } else {
+                            m.vx = 0.0;
+                            m.vy = 0.0;
+                        }
+                        m.t = 0.5;
+                        is_active = true;
+                    }
+                }
+                MobKind::Boss => {
+                    // Древній Хранитель переслідує гравця в межах 9 клітин
+                    if d < 9.0 {
+                        if d > 1.05 {
+                            let chase_ang = dy.atan2(dx);
+                            let (vx, vy) = find_steered_velocity(map, bridges, houses, m.x, m.y, chase_ang, 1.35, now);
                             m.vx = vx;
                             m.vy = vy;
                         } else {
@@ -375,6 +392,7 @@ impl Game {
         // Bug #51: wolves only attack at night, bears/wolves don't attack near fire
         let mut wolf_bites = 0.0;
         let mut bear_attacks = 0.0;
+        let mut boss_attacks = 0.0;
         for m in &self.mobs {
             if m.dead == 0.0 && now > m.calm {
                 let dx = self.x - m.x;
@@ -385,10 +403,27 @@ impl Game {
                 });
 
                 if m.kind == MobKind::Wolf && night_level > 0.2 && !near_fire && dist < 1.0 {
-                    wolf_bites += 0.8 * dt;
+                    wolf_bites += if m.is_alpha { 1.4 } else { 0.8 } * dt;
                 } else if m.kind == MobKind::Bear && !near_fire && dist < 1.5 {
-                    bear_attacks += 2.0 * dt;
+                    bear_attacks += if m.is_alpha { 3.2 } else { 2.0 } * dt;
+                } else if m.kind == MobKind::Boss && dist < 1.8 {
+                    let armor = if self.tool(crate::data::Tl::Mail) {
+                        0.5
+                    } else if self.tool(crate::data::Tl::Coat) {
+                        0.72
+                    } else {
+                        1.0
+                    };
+                    boss_attacks += 4.5 * armor * dt;
                 }
+            }
+        }
+
+        if boss_attacks > 0.0 {
+            self.hp -= boss_attacks;
+            self.say("Древній Хранитель атакує!", now);
+            if rand::gen_range(0.0, 1.0) < dt * 10.0 {
+                self.particles.emit(player_x, player_y, ParticleType::Blood, 6);
             }
         }
 

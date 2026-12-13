@@ -54,6 +54,8 @@ pub struct Save {
     pub kills: u32,
     #[serde(default)]
     pub ach_mask: u32,
+    #[serde(default)]
+    pub house_pos: Vec<(f32, f32)>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

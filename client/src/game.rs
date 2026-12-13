@@ -10,12 +10,13 @@ use crate::world::*;
 use crate::i18n::Texts;
 use crate::particles::ParticleSystem;
 
-pub const ANIMALS: [(MobKind, usize, f32, f32, f32, f32); 5] = [
+pub const ANIMALS: [(MobKind, usize, f32, f32, f32, f32); 6] = [
     (MobKind::Rabbit, 24, 10.0, 105.0, 10.0, 105.0),
     (MobKind::Wolf, 9, 15.0, 95.0, 15.0, 95.0),
     (MobKind::Deer, 14, 15.0, 95.0, 15.0, 95.0),
     (MobKind::Bear, 6, 12.0, 95.0, 12.0, 95.0),
     (MobKind::Fox, 10, 20.0, 88.0, 20.0, 88.0),
+    (MobKind::Boss, 2, 22.0, 96.0, 22.0, 96.0),
 ];
 
 pub fn epoch() -> f64 {
@@ -33,6 +34,20 @@ pub enum MobKind {
     Deer,      // Олень - мирний, дає більше м'яса
     Bear,      // Ведмідь - агресивний хижак
     Fox,       // Лисиця - дропає хутро
+    Boss,      // Древній Хранитель - елітний бос
+}
+
+#[derive(Clone)]
+pub struct Villager {
+    pub x: f32,
+    pub y: f32,
+    pub home_x: f32,
+    pub home_y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub next_gift: f64,
+    pub fl: bool,
+    pub color_idx: u8,
 }
 
 #[derive(Clone)]
@@ -66,6 +81,7 @@ impl MobKind {
             MobKind::Deer => 4.0,
             MobKind::Bear => 12.0,
             MobKind::Fox => 3.0,
+            MobKind::Boss => 55.0,
         }
     }
 }
@@ -178,6 +194,8 @@ pub struct Game {
     pub bridges: HashSet<(i32, i32)>,
     pub in_boat: bool,
     pub houses: u32,
+    pub house_pos: Vec<(f32, f32)>,
+    pub villagers: Vec<Villager>,
     pub made: u32,
     pub got: u32,
     pub caught: u32,
@@ -237,6 +255,8 @@ impl Game {
             bridges: HashSet::new(),
             in_boat: false,
             houses: 0,
+            house_pos: vec![],
+            villagers: vec![],
             made: 0,
             got: 0,
             caught: 0,
@@ -604,6 +624,7 @@ impl Game {
                     MobKind::Fox => (1, 3, 70.0),     // Лисиця дає багато хутра
                     MobKind::Rabbit => (2, 1, 80.0),
                     MobKind::Pet => (0, 0, 80.0),     // Питомця не можна різати
+                    MobKind::Boss => (4, 2, 180.0),   // Древній Хранитель
                 };
 
                 m.dead = now;
@@ -650,8 +671,14 @@ impl Game {
                 self.mobs[i].dead = now;
                 self.kills = self.kills.saturating_add(1);
                 self.got += if self.is_event("blood_moon", now) { 2 } else { 1 };
-                self.gain_skill(2, if is_alpha { 25 } else { 8 }, now);
-                if is_alpha {
+                self.gain_skill(2, if kind == MobKind::Boss { 60 } else if is_alpha { 25 } else { 8 }, now);
+                if kind == MobKind::Boss {
+                    self.gold = self.gold.saturating_add(120);
+                    self.inv[It::Ag as usize] += 3;
+                    self.inv[It::Au as usize] += 2;
+                    self.inv[It::Fe as usize] += 5;
+                    self.say("Бос переможений! +120 зол., срібло та золото!", now);
+                } else if is_alpha {
                     let bonus = if kind == MobKind::Bear { 45 } else { 25 };
                     self.gold = self.gold.saturating_add(bonus);
                     self.inv[It::AgOre as usize] += 1;
@@ -911,6 +938,7 @@ impl Game {
             town_level: self.town_level,
             kills: self.kills,
             ach_mask: self.ach_unlocked.iter().enumerate().fold(0u32, |m, (i, &b)| if b { m | (1 << i) } else { m }),
+            house_pos: self.house_pos.clone(),
         }
     }
 
@@ -935,6 +963,17 @@ impl Game {
         self.furn = s.furn.clone();
         self.bridges = s.bridges.iter().copied().collect();
         self.houses = s.houses;
+        self.house_pos = s.house_pos.clone();
+        self.villagers.clear();
+        let homes: Vec<(f32, f32)> = self.house_pos.iter().copied().take(12).collect();
+        for (hx, hy) in homes {
+            self.spawn_villager_for(hx, hy, now);
+        }
+        if self.house_pos.is_empty() && self.houses > 0 {
+            for _ in 0..self.houses.min(6) {
+                self.spawn_villager_for(self.x, self.y, now);
+            }
+        }
         self.made = s.made;
         self.got = s.got;
         self.caught = s.caught;
@@ -1068,8 +1107,62 @@ impl Game {
         self.dug.retain(|_, (_, t)| now - *t < 300.0);
         if !self.in_mine {
             self.mobs_tick(dt, now, texts);
+            self.villagers_tick(dt, now);
         }
         self.check_achievements(now);
+    }
+
+    pub fn spawn_villager_for(&mut self, hx: f32, hy: f32, now: f64) {
+        if self.villagers.len() >= 12 {
+            return;
+        }
+        let color_idx = (self.villagers.len() % 4) as u8;
+        self.villagers.push(Villager {
+            x: (hx + (rnd() - 0.5) * 1.6).clamp(2.0, W as f32 - 2.0),
+            y: (hy + (rnd() - 0.5) * 1.6).clamp(2.0, W as f32 - 2.0),
+            home_x: hx,
+            home_y: hy,
+            vx: 0.0,
+            vy: 0.0,
+            next_gift: now + 45.0,
+            fl: false,
+            color_idx,
+        });
+    }
+
+    fn villagers_tick(&mut self, dt: f32, now: f64) {
+        let near_house = self.house_pos.iter().any(|&(hx, hy)| (hx - self.x).hypot(hy - self.y) < 3.5);
+        if near_house {
+            self.energy = (self.energy + 1.5 * dt).min(100.0);
+            self.hp = (self.hp + 0.5 * dt).min(100.0);
+        }
+        let mut gift_gold: u32 = 0;
+        for v in &mut self.villagers {
+            if rnd() < dt * 0.7 {
+                let ang = rnd() * std::f32::consts::TAU;
+                v.vx = ang.cos() * 0.55;
+                v.vy = ang.sin() * 0.55;
+            }
+            let nx = (v.x + v.vx * dt).clamp(2.0, W as f32 - 2.0);
+            let ny = (v.y + v.vy * dt).clamp(2.0, W as f32 - 2.0);
+            if (nx - v.home_x).hypot(ny - v.home_y) < 3.2 {
+                v.x = nx;
+                v.y = ny;
+                if v.vx < -0.02 { v.fl = true; } else if v.vx > 0.02 { v.fl = false; }
+            } else {
+                v.vx = (v.home_x - v.x) * 0.5;
+                v.vy = (v.home_y - v.y) * 0.5;
+            }
+            if now >= v.next_gift && (v.x - self.x).hypot(v.y - self.y) < 4.5 {
+                v.next_gift = now + 75.0;
+                gift_gold += 4 + (rnd() * 7.0) as u32;
+            }
+        }
+        if gift_gold > 0 {
+            self.gold = self.gold.saturating_add(gift_gold);
+            self.play_sfx("pickup");
+            self.say(&format!("Житель подарував: +{} золота!", gift_gold), now);
+        }
     }
 
     pub fn achievements_count(&self) -> usize {
@@ -1591,5 +1684,17 @@ mod tests {
         g.check_achievements(3.0);
         assert_eq!(g.achievements_count(), 1);
         assert_eq!(g.gold, 15);
+
+        // House spawns a villager + Boss has 55 HP
+        g.inv[It::Plank as usize] = 8;
+        g.inv[It::Stone as usize] = 10;
+        let texts = crate::i18n::get_texts(&crate::settings::Language::Ukrainian);
+        let house_idx = idx("Дом");
+        g.craft(house_idx, 5.0, texts);
+        assert_eq!(g.houses, 1);
+        assert_eq!(g.house_pos.len(), 1);
+        assert_eq!(g.villagers.len(), 1);
+        let boss = Mob::new(MobKind::Boss, 30.0, 30.0);
+        assert!((boss.max_hp() - 55.0).abs() < 1e-4);
     }
 }

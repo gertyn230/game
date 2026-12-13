@@ -1,7 +1,7 @@
 //! Рисование: плитки, ресурсы, звери, персонаж (детальный), эффекты.
 use macroquad::prelude::*;
 
-use crate::game::{Fx, Mob, MobKind};
+use crate::game::{Fx, Mob, MobKind, Villager};
 use crate::world::*;
 
 pub fn hx(c: u32) -> Color {
@@ -378,6 +378,12 @@ pub fn draw_mob(m: &Mob, sx: f32, sy: f32, u: f32, now: f64) {
                     rc(sx, sy, u, 4.0, -2.0, 3.0, 3.0, hx(0x6b5238)); // голова
                     rc(sx, sy, u, 3.0, -2.0, 2.0, 2.0, hx(0xdd3333)); // сердечко
                 }
+                MobKind::Boss => {
+                    rc(sx, sy, u, -9.0, -3.0, 18.0, 6.0, hx(0x3a3248));
+                    rc(sx, sy, u, -7.0, -2.0, 14.0, 4.0, hx(0x544868));
+                    rc(sx, sy, u, 5.0, -3.0, 5.0, 4.0, hx(0x2a2238));
+                    rc(sx, sy, u, -2.0, -1.0, 4.0, 3.0, hx(0xd97706)); // ядро
+                }
             }
         }
         return;
@@ -573,7 +579,46 @@ pub fn draw_mob(m: &Mob, sx: f32, sy: f32, u: f32, now: f64) {
                 q(0xff6666, 10.0, -1.0 + bob, 1.0, 2.0);
             }
         }
+        MobKind::Boss => {
+            let step = if m.mv { ((now * 6.0).sin() as f32 * 1.5).round() } else { 0.0 };
+            draw_rectangle(sx - 9.0 * u, sy + 5.0 * u, 18.0 * u, 3.0 * u, ha(0, 0.35));
+            // Ноги
+            q(0x2d2638, -6.0, 2.0 + step, 4.0, 4.0);
+            q(0x2d2638, 2.0, 2.0 - step, 4.0, 4.0);
+            // Масивний кам'яно-кристалічний торс
+            q(0x3f3650, -8.0, -8.0, 16.0, 11.0);
+            q(0x564b6c, -6.0, -7.0, 12.0, 8.0);
+            // Руни / ядро
+            q(0xf59e0b, -2.0, -4.0, 4.0, 4.0);
+            q(0xfde047, -1.0, -3.0, 2.0, 2.0);
+            // Роги та голова
+            q(0x2a2238, -5.0, -13.0, 10.0, 6.0);
+            q(0xfacc15, -7.0, -15.0, 2.0, 4.0);
+            q(0xfacc15, 5.0, -15.0, 2.0, 4.0);
+            // Палаючі очі
+            q(0xff3333, -3.0, -11.0, 2.0, 2.0);
+            q(0xff3333, 2.0, -11.0, 2.0, 2.0);
+        }
     }
+}
+
+/// Житель села (NPC), що гуляє біля будинків.
+pub fn draw_villager(v: &Villager, sx: f32, sy: f32, u: f32, now: f64) {
+    let tunic = match v.color_idx % 4 {
+        0 => 0x2f7d36,
+        1 => 0x2563eb,
+        2 => 0xb45309,
+        _ => 0x7c3aed,
+    };
+    let bob = ((now * 6.0 + v.home_x as f64).sin().abs() * 1.2).round() as f32;
+    draw_rectangle(sx - 3.5 * u, sy + 4.0 * u, 7.0 * u, 2.0 * u, ha(0, 0.25));
+    rc(sx, sy, u, -2.0, 1.0, 1.5, 3.0, hx(0x374151));
+    rc(sx, sy, u, 0.5, 1.0, 1.5, 3.0, hx(0x374151));
+    rc(sx, sy, u, -3.0, -5.0 - bob, 6.0, 6.0, hx(tunic));
+    rc(sx, sy, u, -2.5, -10.0 - bob, 5.0, 5.0, hx(0xf1c27d));
+    rc(sx, sy, u, -2.5, -11.0 - bob, 5.0, 2.0, hx(0x6b4423));
+    let ex = if v.fl { -1.5 } else { 0.5 };
+    rc(sx, sy, u, ex, -8.5 - bob, 1.0, 1.0, hx(0x111827));
 }
 
 /// Частицы и взмах после удара.

@@ -24,7 +24,11 @@ impl Game {
             }
             Out::Fire => self.fires.push((self.x, self.y, now + 240.0)),
             Out::Furnace => self.furn.push((self.x, self.y)),
-            Out::House => self.houses += 1,
+            Out::House => {
+                self.houses += 1;
+                self.house_pos.push((self.x, self.y));
+                self.spawn_villager_for(self.x, self.y, now);
+            }
         }
         let recipe_name = texts.recipe_names.get(i).copied().unwrap_or(r.name);
         self.play_sfx("craft");

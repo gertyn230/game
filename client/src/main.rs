@@ -1829,7 +1829,7 @@ async fn main() {
             let p = ((now - f.t) / 0.26) as f32;
             (f.tool > 0 && (0.0..1.0).contains(&p)).then_some((f.tool, p))
         });
-        let mut mob_bars: Vec<(f32, f32, f32, f32, bool)> = Vec::new();
+        let mut mob_bars: Vec<(f32, f32, f32, f32, u8)> = Vec::new();
         for pass in 0..2 {
             for ty in y0..=y1 {
                 if (pass == 0) != (ty <= me_row) {
@@ -1845,17 +1845,26 @@ async fn main() {
             }
             if pass == 0 {
                 if !g.in_mine {
+                    for &(hx, hy) in &g.house_pos {
+                        let (sx, sy) = wp(hx, hy);
+                        draw_house(sx, sy, u);
+                    }
+                    for v in &g.villagers {
+                        let (sx, sy) = wp(v.x, v.y);
+                        draw_villager(v, sx, sy, u, now);
+                    }
                     for m in &g.mobs {
                         let (sx, sy) = wp(m.x, m.y);
                         draw_mob(m, sx, sy, u, now);
                         let max_hp = m.max_hp();
+                        let tier = if m.kind == game::MobKind::Boss { 2 } else if m.is_alpha { 1 } else { 0 };
                         let show_hp = m.dead == 0.0
-                            && (m.is_alpha
+                            && (tier > 0
                                 || m.hp < max_hp
                                 || now - m.flash < 3.5
                                 || (m.x - g.x).hypot(m.y - g.y) < 3.5);
                         if show_hp {
-                            mob_bars.push((sx, sy, m.hp, max_hp, m.is_alpha));
+                            mob_bars.push((sx, sy, m.hp, max_hp, tier));
                         }
                         if m.kind == game::MobKind::Pet && m.dead == 0.0 {
                             let y_off = if show_hp { 17.5 * u } else { 11.0 * u };
@@ -1894,13 +1903,15 @@ async fn main() {
         g.particles.draw(|wx, wy| wp(wx, wy), u);
 
         // Індикатори HP над мобами
-        for (sx, sy, hp, max_hp, is_alpha) in mob_bars {
-            let bw = (14.0 * u).max(34.0);
+        for (sx, sy, hp, max_hp, tier) in mob_bars {
+            let bw = (if tier == 2 { 22.0 } else { 14.0 } * u).max(34.0);
             let bh = (2.2 * u).max(5.0);
             let bx = sx - bw * 0.5;
-            let by = sy - 11.5 * u;
+            let by = sy - if tier == 2 { 17.5 } else { 11.5 } * u;
             let frac = (hp / max_hp.max(0.01)).clamp(0.0, 1.0);
-            let fill_col = if frac > 0.6 {
+            let fill_col = if tier == 2 {
+                Color::from_rgba(249, 115, 22, 255)
+            } else if frac > 0.6 {
                 Color::from_rgba(74, 222, 128, 255)
             } else if frac > 0.3 {
                 Color::from_rgba(250, 204, 21, 255)
@@ -1912,13 +1923,21 @@ async fn main() {
             if frac > 0.0 {
                 draw_rectangle(bx, by, bw * frac, bh, fill_col);
             }
-            let hp_lbl = if is_alpha {
+            let hp_lbl = if tier == 2 {
+                format!("[BOSS] {}/{}", fmt_hp(hp), fmt_hp(max_hp))
+            } else if tier == 1 {
                 format!("[ALPHA] {}/{}", fmt_hp(hp), fmt_hp(max_hp))
             } else {
                 format!("{}/{}", fmt_hp(hp), fmt_hp(max_hp))
             };
             let hp_fs = (fs * 0.62).max(11.0);
-            let lbl_col = if is_alpha { Color::from_rgba(255, 215, 70, 255) } else { WHITE };
+            let lbl_col = if tier == 2 {
+                Color::from_rgba(255, 140, 60, 255)
+            } else if tier == 1 {
+                Color::from_rgba(255, 215, 70, 255)
+            } else {
+                WHITE
+            };
             text_c(&font, &hp_lbl, sx + 1.0, by - 2.0, hp_fs, ha(0x000000, 0.8));
             text_c(&font, &hp_lbl, sx, by - 3.0, hp_fs, lbl_col);
         }
@@ -1971,6 +1990,7 @@ async fn main() {
                             MobKind::Fox => texts.target_fox,
                             MobKind::Rabbit => texts.target_rabbit,
                             MobKind::Pet => texts.target_pet,
+                            MobKind::Boss => "Древній Хранитель",
                         };
                         let badge = if dead { format!("{} {}", texts.target_carcass, mob_name) } else { format!("{} (HP: {:.0})", mob_name, hp.max(0.0)) };
                         let bw = text_w(&font, &badge, fs * 0.75) + 12.0;
