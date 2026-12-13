@@ -100,6 +100,9 @@ impl Game {
                         self.inv[It::Fish as usize] += f.1;
                         self.got += f.1 * 3;
                         self.caught += 1;
+                        let fish_lvl = self.skill_level(3);
+                        let wt = wt * (1.0 + (fish_lvl.saturating_sub(1) as f32) * 0.03);
+                        self.gain_skill(3, 12, now);
                         if wt > self.biggest {
                             self.biggest = wt;
                         }

@@ -63,6 +63,7 @@ pub enum Cmd {
     // Щоденний бонус і квести
     ClaimDaily,
     ClaimQuest(u8),
+    UpgradeTown,
     // Вбудована мобільна клавіатура для вводу тексту (Android / Mobile Mode)
     KbChar(char),
     KbBackspace,

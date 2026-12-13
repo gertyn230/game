@@ -54,6 +54,7 @@ pub struct Mob {
     pub flash: f64,
     pub px: f32,
     pub py: f32,
+    pub is_alpha: bool,
 }
 
 impl MobKind {
@@ -71,12 +72,13 @@ impl MobKind {
 
 impl Mob {
     pub fn new(kind: MobKind, x: f32, y: f32) -> Mob {
-        let hp = kind.max_hp();
-        Mob { kind, x, y, hp, dead: 0.0, cut: false, calm: 0.0, trust: 0, hit: 0.0, vx: 0.0, vy: 0.0, t: 0.0, fl: false, mv: false, flash: 0.0, px: x, py: y }
+        let is_alpha = matches!(kind, MobKind::Wolf | MobKind::Bear) && rnd() < 0.12;
+        let hp = kind.max_hp() * if is_alpha { 2.5 } else { 1.0 };
+        Mob { kind, x, y, hp, dead: 0.0, cut: false, calm: 0.0, trust: 0, hit: 0.0, vx: 0.0, vy: 0.0, t: 0.0, fl: false, mv: false, flash: 0.0, px: x, py: y, is_alpha }
     }
 
     pub fn max_hp(&self) -> f32 {
-        self.kind.max_hp()
+        self.kind.max_hp() * if self.is_alpha { 2.5 } else { 1.0 }
     }
 }
 
@@ -182,7 +184,10 @@ pub struct Game {
     pub biggest: f32,
     pub mobs: Vec<Mob>,
     pub has_pet: bool,
-    pub ach_unlocked: [bool; 6],
+    pub ach_unlocked: [bool; 12],
+    pub skill_xp: [u32; 4],
+    pub town_level: u8,
+    pub kills: u32,
     pub fish: Fishing,
     pub dug: HashMap<(i32, i32), (u8, f64)>,
     pub msg: String,
@@ -238,7 +243,10 @@ impl Game {
             biggest: 0.0,
             mobs,
             has_pet: false,
-            ach_unlocked: [false; 6],
+            ach_unlocked: [false; 12],
+            skill_xp: [0; 4],
+            town_level: 1,
+            kills: 0,
             fish: Fishing { ph: 0, t: 0.0, bite: 0.0, armed: true, p: 0.0, tn: 0.0, kind: 0, wx: 0.0, wy: 0.0 },
             dug: HashMap::new(),
             msg: String::new(),
@@ -621,10 +629,12 @@ impl Game {
             self.last_hit = now;
             self.energy -= 1.5;
             let sp = self.tool(Tl::Spear);
-            let dmg = if sp { 2.0 } else { 1.0 };
+            let combat_lvl = self.skill_level(2);
+            let dmg = (if sp { 2.0 } else { 1.0 }) * (1.0 + (combat_lvl.saturating_sub(1) as f32) * 0.05);
             if sp {
                 self.use_tool(Tl::Spear, now, texts);
             }
+            let is_alpha = self.mobs[i].is_alpha;
             let m = &mut self.mobs[i];
             m.hp -= dmg;
             m.flash = now;
@@ -638,10 +648,20 @@ impl Game {
             let killed = self.mobs[i].hp <= 0.0;
             if killed {
                 self.mobs[i].dead = now;
+                self.kills = self.kills.saturating_add(1);
                 self.got += if self.is_event("blood_moon", now) { 2 } else { 1 };
-                self.say(texts.butcher_corpse, now);
+                self.gain_skill(2, if is_alpha { 25 } else { 8 }, now);
+                if is_alpha {
+                    let bonus = if kind == MobKind::Bear { 45 } else { 25 };
+                    self.gold = self.gold.saturating_add(bonus);
+                    self.inv[It::AgOre as usize] += 1;
+                    self.say(&format!("Альфа-хижак переможений! +{} золота", bonus), now);
+                } else {
+                    self.say(texts.butcher_corpse, now);
+                }
                 self.play_sfx("crit");
             } else {
+                self.gain_skill(2, 2, now);
                 self.play_sfx("hit");
             }
             return HitOutcome::HitMob {
@@ -830,6 +850,12 @@ impl Game {
         if self.is_event("gold_rush", now) {
             g *= 2;
         }
+        let skill_idx = if kind.is_ore() || kind == Kind::Rock || kind == Kind::Coal { 1 } else { 0 };
+        let sk_lvl = self.skill_level(skill_idx);
+        if sk_lvl > 1 && rnd() < (sk_lvl - 1) as f32 * 0.03 {
+            g += 1;
+        }
+        self.gain_skill(skill_idx, if kind.is_ore() { 5 } else { 3 }, now);
         self.inv[item as usize] += g;
         self.got += g;
         self.play_sfx("pickup");
@@ -881,6 +907,10 @@ impl Game {
             biggest: self.biggest,
             has_pet: self.has_pet,
             in_boat: self.in_boat,
+            skill_xp: self.skill_xp,
+            town_level: self.town_level,
+            kills: self.kills,
+            ach_mask: self.ach_unlocked.iter().enumerate().fold(0u32, |m, (i, &b)| if b { m | (1 << i) } else { m }),
         }
     }
 
@@ -911,13 +941,22 @@ impl Game {
         self.biggest = s.biggest;
         self.in_boat = s.in_boat && self.map.terr_at(self.x.floor() as i32, self.y.floor() as i32) == WATER;
         self.has_pet = s.has_pet;
+        self.skill_xp = s.skill_xp;
+        self.town_level = s.town_level.clamp(1, 10);
+        self.kills = s.kills;
         self.ach_unlocked = [
-            s.got >= 1,
-            s.made >= 5,
-            s.houses >= 1,
-            s.caught >= 3,
-            s.biggest >= 3.0,
-            s.has_pet,
+            s.got >= 1 || (s.ach_mask & (1 << 0)) != 0,
+            s.made >= 5 || (s.ach_mask & (1 << 1)) != 0,
+            s.houses >= 1 || (s.ach_mask & (1 << 2)) != 0,
+            s.caught >= 3 || (s.ach_mask & (1 << 3)) != 0,
+            s.biggest >= 3.0 || (s.ach_mask & (1 << 4)) != 0,
+            s.has_pet || (s.ach_mask & (1 << 5)) != 0,
+            s.got >= 100 || (s.ach_mask & (1 << 6)) != 0,
+            s.houses >= 5 || (s.ach_mask & (1 << 7)) != 0,
+            s.kills >= 10 || (s.ach_mask & (1 << 8)) != 0,
+            s.caught >= 25 || (s.ach_mask & (1 << 9)) != 0,
+            s.gold >= 1000 || (s.ach_mask & (1 << 10)) != 0,
+            self.town_level >= 5 || (s.ach_mask & (1 << 11)) != 0,
         ];
         if self.has_pet {
             self.mobs.push(Mob::new(MobKind::Pet, self.x + 1.0, self.y));
@@ -1037,14 +1076,109 @@ impl Game {
         self.ach_unlocked.iter().filter(|&&v| v).count()
     }
 
+    pub fn skill_level(&self, idx: usize) -> u8 {
+        let mut xp = self.skill_xp.get(idx).copied().unwrap_or(0);
+        let mut lvl: u8 = 1;
+        while lvl < 20 {
+            let need = (lvl as u32) * 25;
+            if xp >= need {
+                xp -= need;
+                lvl += 1;
+            } else {
+                break;
+            }
+        }
+        lvl
+    }
+
+    pub fn gain_skill(&mut self, idx: usize, amount: u32, now: f64) {
+        if idx >= 4 || amount == 0 {
+            return;
+        }
+        let before = self.skill_level(idx);
+        self.skill_xp[idx] = self.skill_xp[idx].saturating_add(amount);
+        let after = self.skill_level(idx);
+        if after > before {
+            let name = match idx {
+                0 => "Збиральництво",
+                1 => "Гірництво",
+                2 => "Полювання",
+                _ => "Риболовля",
+            };
+            self.play_sfx("pickup");
+            self.say(&format!("{} -> Рівень {}!", name, after), now);
+        }
+    }
+
+    pub fn town_title(&self) -> &'static str {
+        match self.town_level {
+            1 => "Табір",
+            2 => "Хутір",
+            3 => "Село",
+            4 => "Торгове село",
+            5 => "Містечко",
+            6 => "Срібна фортеця",
+            7 => "Золота столиця",
+            8 => "Королівський град",
+            9 => "Імперський оплот",
+            _ => "Легенда",
+        }
+    }
+
+    pub fn next_town_cost(&self) -> Option<(u32, &'static [(It, u32)])> {
+        match self.town_level {
+            1 => Some((25, &[(It::Wood, 8), (It::Stone, 6)])),
+            2 => Some((50, &[(It::Plank, 12), (It::Stone, 12)])),
+            3 => Some((100, &[(It::Cu, 4), (It::Plank, 16)])),
+            4 => Some((200, &[(It::Fe, 6), (It::Stone, 20)])),
+            5 => Some((350, &[(It::Ag, 4), (It::Fe, 10)])),
+            6 => Some((600, &[(It::Au, 4), (It::Ag, 6)])),
+            7 => Some((1000, &[(It::Au, 8), (It::Ag, 10)])),
+            8 => Some((1500, &[(It::Au, 12), (It::Fe, 16)])),
+            9 => Some((2500, &[(It::Au, 20), (It::Ag, 20)])),
+            _ => None,
+        }
+    }
+
+    pub fn can_upgrade_town(&self) -> bool {
+        let Some((gold_cost, items)) = self.next_town_cost() else {
+            return false;
+        };
+        self.gold >= gold_cost && items.iter().all(|&(it, q)| self.inv[it as usize] >= q)
+    }
+
+    pub fn upgrade_town(&mut self, now: f64) -> bool {
+        let Some((gold_cost, items)) = self.next_town_cost() else {
+            return false;
+        };
+        if !self.can_upgrade_town() {
+            return false;
+        }
+        self.gold -= gold_cost;
+        for &(it, q) in items {
+            self.inv[it as usize] -= q;
+        }
+        self.town_level = (self.town_level + 1).min(10);
+        self.energy = 100.0;
+        self.play_sfx("crit");
+        self.say(&format!("Поселення: {} (Рівень {})!", self.town_title(), self.town_level), now);
+        true
+    }
+
     fn check_achievements(&mut self, now: f64) {
-        let checks: [(bool, &str, u32); 6] = [
+        let checks: [(bool, &str, u32); 12] = [
             (self.got >= 1, "Перший здобуток", 10),
             (self.made >= 5, "Майстер крафту", 15),
             (self.houses >= 1, "Власний дім", 25),
             (self.caught >= 3, "Вправний рибалка", 15),
             (self.biggest >= 3.0, "Великий трофей", 30),
             (self.has_pet, "Вірний друг", 25),
+            (self.got >= 100, "Досвідчений збирач", 40),
+            (self.houses >= 5, "Будівельник", 60),
+            (self.kills >= 10, "Мисливець", 50),
+            (self.caught >= 25, "Легенда риболовлі", 60),
+            (self.gold >= 1000, "Багатій", 75),
+            (self.town_level >= 5, "Правитель", 100),
         ];
         for (i, &(cond, title, reward)) in checks.iter().enumerate() {
             if cond && !self.ach_unlocked[i] {
@@ -1435,5 +1569,27 @@ mod tests {
         let ry = g.mobs[0].y;
         let inside_tree = rx >= 66.0 && rx < 67.0 && ry >= 64.0 && ry < 65.0;
         assert!(!inside_tree, "кролик не повинен заходити всередину дерева! rx={rx}, ry={ry}");
+    }
+
+    #[test]
+    fn professions_town_upgrade_and_achievements() {
+        let mut g = Game::new();
+        assert_eq!(g.skill_level(0), 1);
+        g.gain_skill(0, 25, 1.0);
+        assert_eq!(g.skill_level(0), 2);
+
+        g.gold = 30;
+        g.inv[It::Wood as usize] = 10;
+        g.inv[It::Stone as usize] = 8;
+        assert!(g.can_upgrade_town());
+        assert!(g.upgrade_town(2.0));
+        assert_eq!(g.town_level, 2);
+        assert_eq!(g.town_title(), "Хутір");
+        assert_eq!(g.gold, 5);
+
+        g.got = 1;
+        g.check_achievements(3.0);
+        assert_eq!(g.achievements_count(), 1);
+        assert_eq!(g.gold, 15);
     }
 }

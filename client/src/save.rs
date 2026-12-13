@@ -46,6 +46,14 @@ pub struct Save {
     pub biggest: f32,
     pub has_pet: bool,
     pub in_boat: bool,
+    #[serde(default)]
+    pub skill_xp: [u32; 4],
+    #[serde(default)]
+    pub town_level: u8,
+    #[serde(default)]
+    pub kills: u32,
+    #[serde(default)]
+    pub ach_mask: u32,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

@@ -1326,6 +1326,11 @@ async fn main() {
                     g.craft(i, now, texts);
                     out.push(ClientMsg::QuestProgress { kind: 2, amount: 1 });
                 }
+                Cmd::UpgradeTown => {
+                    if g.upgrade_town(now) {
+                        save::store(&snapshot(&g, now, &name, &posted));
+                    }
+                }
                 Cmd::Quick(j) => {
                     if let Some(&i) = g.quick_list(now).get(j) {
                         g.craft(i, now, texts);
@@ -1815,7 +1820,7 @@ async fn main() {
             let p = ((now - f.t) / 0.26) as f32;
             (f.tool > 0 && (0.0..1.0).contains(&p)).then_some((f.tool, p))
         });
-        let mut mob_bars: Vec<(f32, f32, f32, f32)> = Vec::new();
+        let mut mob_bars: Vec<(f32, f32, f32, f32, bool)> = Vec::new();
         for pass in 0..2 {
             for ty in y0..=y1 {
                 if (pass == 0) != (ty <= me_row) {
@@ -1836,11 +1841,12 @@ async fn main() {
                         draw_mob(m, sx, sy, u, now);
                         let max_hp = m.max_hp();
                         let show_hp = m.dead == 0.0
-                            && (m.hp < max_hp
+                            && (m.is_alpha
+                                || m.hp < max_hp
                                 || now - m.flash < 3.5
                                 || (m.x - g.x).hypot(m.y - g.y) < 3.5);
                         if show_hp {
-                            mob_bars.push((sx, sy, m.hp, max_hp));
+                            mob_bars.push((sx, sy, m.hp, max_hp, m.is_alpha));
                         }
                         if m.kind == game::MobKind::Pet && m.dead == 0.0 {
                             let y_off = if show_hp { 17.5 * u } else { 11.0 * u };
@@ -1879,7 +1885,7 @@ async fn main() {
         g.particles.draw(|wx, wy| wp(wx, wy), u);
 
         // Індикатори HP над мобами
-        for (sx, sy, hp, max_hp) in mob_bars {
+        for (sx, sy, hp, max_hp, is_alpha) in mob_bars {
             let bw = (14.0 * u).max(34.0);
             let bh = (2.2 * u).max(5.0);
             let bx = sx - bw * 0.5;
@@ -1897,10 +1903,15 @@ async fn main() {
             if frac > 0.0 {
                 draw_rectangle(bx, by, bw * frac, bh, fill_col);
             }
-            let hp_lbl = format!("{}/{}", fmt_hp(hp), fmt_hp(max_hp));
+            let hp_lbl = if is_alpha {
+                format!("[ALPHA] {}/{}", fmt_hp(hp), fmt_hp(max_hp))
+            } else {
+                format!("{}/{}", fmt_hp(hp), fmt_hp(max_hp))
+            };
             let hp_fs = (fs * 0.62).max(11.0);
+            let lbl_col = if is_alpha { Color::from_rgba(255, 215, 70, 255) } else { WHITE };
             text_c(&font, &hp_lbl, sx + 1.0, by - 2.0, hp_fs, ha(0x000000, 0.8));
-            text_c(&font, &hp_lbl, sx, by - 3.0, hp_fs, WHITE);
+            text_c(&font, &hp_lbl, sx, by - 3.0, hp_fs, lbl_col);
         }
 
         // Малювання плаваючих текстів (отримані ресурси та урон)
@@ -3040,17 +3051,39 @@ fn draw_menu(
                 text(font, "—", tools_panel.x + pad * 2.0, ty + fs * 1.0, fs * 0.9, ha(0xffffff, 0.4));
             }
 
-            // Статистика гравця внизу правої панелі
-            let stat_y = tools_panel.y + tools_panel.h - fs * 7.0;
-            draw_rectangle(tools_panel.x + pad, stat_y, tools_panel.w - pad * 2.0, fs * 6.4, ha(0x141613, 0.9));
-            draw_rectangle_lines(tools_panel.x + pad, stat_y, tools_panel.w - pad * 2.0, fs * 6.4, 1.5, hx(0x4a3a28));
+            // Статистика гравця, професії та рівень поселення внизу правої панелі
+            let stat_h = fs * 11.2;
+            let stat_y = tools_panel.y + tools_panel.h - stat_h - pad * 0.5;
+            draw_rectangle(tools_panel.x + pad, stat_y, tools_panel.w - pad * 2.0, stat_h, ha(0x141613, 0.92));
+            draw_rectangle_lines(tools_panel.x + pad, stat_y, tools_panel.w - pad * 2.0, stat_h, 1.5, hx(0x4a3a28));
 
-            text(font, &format!("🪙 {}: {}", texts.gold_label, g.gold), tools_panel.x + pad * 1.8, stat_y + fs * 1.4, fs * 0.9, hx(0xe0c060));
-            text(font, &format!("🏆 {}: {}", texts.score, g.score()), tools_panel.x + pad * 1.8, stat_y + fs * 2.8, fs * 0.9, hx(0x6aa0d0));
-            text(font, &format!("🏠 {}: {}", texts.houses_label, g.houses), tools_panel.x + pad * 1.8, stat_y + fs * 4.2, fs * 0.9, hx(0x7bc676));
+            let sx0 = tools_panel.x + pad * 1.6;
+            text(font, &format!("{}: {}  |  {}: {}", texts.gold_label, g.gold, texts.score, g.score()), sx0, stat_y + fs * 1.25, fs * 0.82, hx(0xe0c060));
             let pet_status = if g.has_pet { texts.yes } else { texts.no };
-            text(font, &format!("🐺 {}: {}", texts.tame_wolf, pet_status), tools_panel.x + pad * 1.8, stat_y + fs * 5.6, fs * 0.9, WHITE);
-            text(font, &format!("Досягнення: {}/6", g.achievements_count()), tools_panel.x + pad * 1.8, stat_y + fs * 7.0, fs * 0.9, hx(0x58b85f));
+            text(font, &format!("{}: {}  |  {}: {}", texts.houses_label, g.houses, texts.tame_wolf, pet_status), sx0, stat_y + fs * 2.55, fs * 0.8, hx(0x9bd0ff));
+            text(font, &format!("Досягнення: {}/12", g.achievements_count()), sx0, stat_y + fs * 3.85, fs * 0.82, hx(0x58b85f));
+            text(
+                font,
+                &format!("Навички: Зб {} | Гр {} | Бій {} | Риб {}", g.skill_level(0), g.skill_level(1), g.skill_level(2), g.skill_level(3)),
+                sx0,
+                stat_y + fs * 5.15,
+                fs * 0.76,
+                hx(0xd8b4fe),
+            );
+            text(font, &format!("Поселення: {} ({}/10)", g.town_title(), g.town_level), sx0, stat_y + fs * 6.55, fs * 0.85, hx(0xf5d996));
+            if let Some((g_cost, items)) = g.next_town_cost() {
+                let req_str = items
+                    .iter()
+                    .map(|&(it, q)| format!("{} x{}", texts.item_names[it as usize], q))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                text(font, &format!("Потрібно: {} зол., {}", g_cost, req_str), sx0, stat_y + fs * 7.8, fs * 0.72, ha(0xffffff, 0.75));
+                let can_up = g.can_upgrade_town();
+                let up_rect = Rect::new(sx0, stat_y + fs * 8.4, tools_panel.w - pad * 3.2, fs * 2.2);
+                ui.button(font, up_rect, "Покращити поселення", Cmd::UpgradeTown, can_up, 0x2f7d36, fs * 0.85);
+            } else {
+                text(font, "Максимальний рівень поселення!", sx0, stat_y + fs * 8.2, fs * 0.82, hx(0x4ade80));
+            }
         }
         1 => {
             // === КРАФТ / ВЕРСТАТ ===
