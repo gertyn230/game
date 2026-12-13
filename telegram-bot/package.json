@@ -1,0 +1,10 @@
+{
+  "name": "pixel-village-telegram-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram bot for Pixel Village game server",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  }
+}
