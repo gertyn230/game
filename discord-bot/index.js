@@ -7,6 +7,9 @@ const {
   EmbedBuilder,
   ActivityType,
   PermissionFlagsBits,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
 } = require('discord.js');
 
 const TOKEN = process.env.DISCORD_BOT_TOKEN;
@@ -20,10 +23,25 @@ if (!TOKEN) {
   process.exit(1);
 }
 
-let botConfig = { chatChannelId: '', reportsChannelId: '' };
+let botConfig = {
+  chatChannelId: '',
+  reportsChannelId: '',
+  newsChannelId: '',
+  lastAnnouncedVersion: '',
+  roles: {
+    news: '',
+    events: '',
+    market: '',
+  },
+};
 try {
   if (fs.existsSync(CONFIG_PATH)) {
-    botConfig = { ...botConfig, ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) };
+    const loaded = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    botConfig = {
+      ...botConfig,
+      ...loaded,
+      roles: { ...botConfig.roles, ...(loaded.roles || {}) },
+    };
   }
 } catch {}
 
@@ -140,12 +158,23 @@ const commands = [
     .setName('download')
     .setDescription('Посилання на завантаження Pixel Village для всіх платформ'),
   new SlashCommandBuilder()
+    .setName('store')
+    .setDescription('Магазин золота Pixel Village (Tebex) та актуальні пакети'),
+  new SlashCommandBuilder()
     .setName('setup-chat')
     .setDescription('Призначити цей канал мостом для ігрового чату (Гра ↔ Discord)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('setup-reports')
     .setDescription('Призначити цей канал для сповіщень про скарги, тікети та рекорди')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder()
+    .setName('setup-news')
+    .setDescription('Призначити цей канал для авто-анонсів оновлень та івентів (з пінгом ролей)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder()
+    .setName('setup-roles')
+    .setDescription('Опублікувати панель вибору ролей кнопками (Новини, Івенти, Ринок)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('say')
@@ -310,14 +339,31 @@ async function pollServerEvents() {
           await user.send(`🪙 Твій лот на ринку (**${itemName} ×${ev.qty}**) купили за **${ev.gold} золота**!`).catch(() => {});
         }
       } else if (ev.type === 'Event') {
-        const targetId = botConfig.chatChannelId || botConfig.reportsChannelId;
-        if (targetId) {
-          const ch = await client.channels.fetch(targetId).catch(() => null);
+        const newsId = botConfig.newsChannelId;
+        const chatId = botConfig.chatChannelId || botConfig.reportsChannelId;
+        const primaryId = newsId || chatId;
+        if (primaryId) {
+          const ch = await client.channels.fetch(primaryId).catch(() => null);
           if (ch && ch.isTextBased()) {
+            const eventRole = ev.active && ch.guild ? await findSelfRole(ch.guild, 'events') : null;
+            const ping = eventRole ? `<@&${eventRole.id}> ` : '';
             const msg = ev.active
-              ? `🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`
+              ? `${ping}🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`
               : `⏹️ Івент **${ev.title}** завершено.`;
-            await ch.send(msg).catch(() => {});
+            await ch
+              .send({
+                content: msg,
+                allowedMentions: eventRole ? { roles: [eventRole.id] } : { parse: [] },
+              })
+              .catch(() => {});
+          }
+        }
+        if (newsId && chatId && newsId !== chatId && ev.active) {
+          const chatCh = await client.channels.fetch(chatId).catch(() => null);
+          if (chatCh && chatCh.isTextBased()) {
+            await chatCh
+              .send(`🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`)
+              .catch(() => {});
           }
         }
       }
@@ -352,6 +398,94 @@ async function syncDiscordRoles() {
   } catch {}
 }
 
+const SELF_ROLES = {
+  news: { name: 'Новини', emoji: '📰', color: 0x38bdf8, style: ButtonStyle.Primary },
+  events: { name: 'Івенти', emoji: '🎉', color: 0x22c55e, style: ButtonStyle.Success },
+  market: { name: 'Ринок', emoji: '🛒', color: 0xf59e0b, style: ButtonStyle.Secondary },
+};
+
+async function findSelfRole(guild, key) {
+  if (!guild) return null;
+  const meta = SELF_ROLES[key];
+  if (!meta) return null;
+  const savedId = botConfig.roles?.[key];
+  if (savedId) {
+    const byId = guild.roles.cache.get(savedId) || (await guild.roles.fetch(savedId).catch(() => null));
+    if (byId) return byId;
+  }
+  const byName = guild.roles.cache.find(r => r.name.toLowerCase().includes(meta.name.toLowerCase()));
+  if (byName) {
+    botConfig.roles[key] = byName.id;
+    saveConfig();
+    return byName;
+  }
+  return null;
+}
+
+async function ensureSelfRole(guild, key) {
+  const existing = await findSelfRole(guild, key);
+  if (existing) return existing;
+  const meta = SELF_ROLES[key];
+  if (!meta) return null;
+  const created = await guild.roles.create({
+    name: meta.name,
+    color: meta.color,
+    mentionable: false,
+    reason: 'Автоматичне створення ролі панелі Pixel Village',
+  });
+  botConfig.roles[key] = created.id;
+  saveConfig();
+  return created;
+}
+
+async function checkVersionUpdates() {
+  if (!botConfig.newsChannelId) return;
+  try {
+    const ver = await apiGet('/api/version').catch(() => null);
+    if (!ver || !ver.version) return;
+    if (!botConfig.lastAnnouncedVersion) {
+      botConfig.lastAnnouncedVersion = ver.version;
+      saveConfig();
+      return;
+    }
+    if (ver.version === botConfig.lastAnnouncedVersion) return;
+
+    const ch = await client.channels.fetch(botConfig.newsChannelId).catch(() => null);
+    if (!ch || !ch.isTextBased()) return;
+
+    const updates = await apiGet('/api/updates').catch(() => []);
+    const latest = Array.isArray(updates) && updates.length ? updates[0] : null;
+    const changes = Array.isArray(ver.changes) ? ver.changes.map(c => `• ${c}`).join('\n') : '';
+    const body =
+      latest && (latest.description || latest.content)
+        ? `**${latest.title || `Оновлення v${ver.version}`}**\n${latest.description || latest.content}`.slice(0, 1800)
+        : changes || 'Нове оновлення вже доступне на сайті!';
+
+    const embed = new EmbedBuilder()
+      .setColor(0xa855f7)
+      .setTitle(`🚀 Вийшло оновлення Pixel Village v${ver.version}!`)
+      .setDescription(body)
+      .addFields(
+        { name: '⬇️ Завантажити гру', value: 'https://pixel-village.online/#download', inline: true },
+        { name: '📰 Усі новини', value: 'https://pixel-village.online/#updates', inline: true }
+      )
+      .setFooter({ text: 'pixel-village.online' })
+      .setTimestamp();
+
+    const newsRole = ch.guild ? await findSelfRole(ch.guild, 'news') : null;
+    await ch.send({
+      content: newsRole ? `<@&${newsRole.id}>` : undefined,
+      embeds: [embed],
+      allowedMentions: newsRole ? { roles: [newsRole.id] } : { parse: [] },
+    });
+
+    botConfig.lastAnnouncedVersion = ver.version;
+    saveConfig();
+  } catch (err) {
+    console.error('⚠️ Помилка перевірки оновлень:', err.message);
+  }
+}
+
 client.once('ready', async () => {
   console.log(`✅ Бот запущений як ${client.user.tag}`);
   try {
@@ -367,6 +501,8 @@ client.once('ready', async () => {
   setInterval(updatePresence, 45_000);
   setInterval(pollServerEvents, 2_500);
   setInterval(syncDiscordRoles, 300_000);
+  setTimeout(checkVersionUpdates, 10_000);
+  setInterval(checkVersionUpdates, 300_000);
 });
 
 client.on('guildCreate', async guild => {
@@ -395,6 +531,33 @@ function requireStaffKey(interaction) {
 }
 
 client.on('interactionCreate', async interaction => {
+  if (interaction.isButton() && interaction.customId.startsWith('role_toggle:')) {
+    const key = interaction.customId.split(':')[1];
+    if (!SELF_ROLES[key] || !interaction.guild) return;
+    try {
+      const role = await ensureSelfRole(interaction.guild, key);
+      if (!role) {
+        await interaction.reply({ content: '❌ Не вдалося знайти або створити роль.', ephemeral: true });
+        return;
+      }
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      if (member.roles.cache.has(role.id)) {
+        await member.roles.remove(role);
+        await interaction.reply({ content: `➖ Роль **${role.name}** знято.`, ephemeral: true });
+      } else {
+        await member.roles.add(role);
+        await interaction.reply({ content: `✅ Тобі видано роль **${role.name}**!`, ephemeral: true });
+      }
+    } catch (err) {
+      const msg =
+        err?.code === 50013
+          ? '❌ Бот не має прав видавати цю роль. Перевірте право **Manage Roles** і підніміть роль бота вище за цільові ролі в налаштуваннях сервера.'
+          : `⚠️ Помилка видачі ролі: ${err.message}`;
+      await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
 
   try {
@@ -513,6 +676,77 @@ client.on('interactionCreate', async interaction => {
       botConfig.reportsChannelId = interaction.channelId;
       saveConfig();
       await interaction.reply({ content: `✅ Канал <#${interaction.channelId}> призначено для сповіщень про скарги, тікети та рекорди!`, ephemeral: true });
+    } else if (commandName === 'setup-news') {
+      botConfig.newsChannelId = interaction.channelId;
+      const ver = await apiGet('/api/version').catch(() => null);
+      if (ver?.version && !botConfig.lastAnnouncedVersion) {
+        botConfig.lastAnnouncedVersion = ver.version;
+      }
+      saveConfig();
+      await interaction.reply({
+        content: `✅ Канал <#${interaction.channelId}> призначено для авто-анонсів оновлень та івентів (з пінгом ролей **Новини** та **Івенти**)!`,
+        ephemeral: true,
+      });
+    } else if (commandName === 'setup-roles') {
+      if (!interaction.guild) {
+        await interaction.reply({ content: '❌ Ця команда працює лише на сервері.', ephemeral: true });
+        return;
+      }
+      await interaction.deferReply({ ephemeral: true });
+      const createdOrLinked = [];
+      for (const key of Object.keys(SELF_ROLES)) {
+        const role = await ensureSelfRole(interaction.guild, key);
+        if (role) createdOrLinked.push(`<@&${role.id}>`);
+      }
+      const row = new ActionRowBuilder().addComponents(
+        Object.entries(SELF_ROLES).map(([key, meta]) =>
+          new ButtonBuilder()
+            .setCustomId(`role_toggle:${key}`)
+            .setLabel(`${meta.emoji} ${meta.name}`)
+            .setStyle(meta.style)
+        )
+      );
+      const panelEmbed = new EmbedBuilder()
+        .setColor(0x58b85f)
+        .setTitle('🎭 Вибір ролей сповіщень Pixel Village')
+        .setDescription(
+          'Натискай кнопки нижче, щоб отримувати або прибирати ролі сповіщень:\n\n' +
+            '📰 **Новини** — вихід нових версій та важливі патчі\n' +
+            '🎉 **Івенти** — старт Золотої лихоманки, Зоряного дощу та інших подій\n' +
+            '🛒 **Ринок** — новини торгівлі, акції та пропозиції гравців'
+        )
+        .setFooter({ text: 'Натисни ще раз на кнопку, щоб зняти роль' });
+      await interaction.channel.send({ embeds: [panelEmbed], components: [row] });
+      await interaction.editReply(
+        `✅ Панель ролей опубліковано! Привʼязані ролі: ${createdOrLinked.join(', ')}.\n` +
+          `⚠️ Переконайся, що в налаштуваннях Discord роль бота стоїть **вище** за ці ролі та має право **Manage Roles**.`
+      );
+    } else if (commandName === 'store') {
+      await interaction.deferReply();
+      const data = await apiGet('/api/store/packages');
+      const packages = Array.isArray(data.packages) ? data.packages : [];
+      const lines = packages.map(
+        pkg =>
+          `🪙 **${pkg.name}** (${pkg.gold} золота) — **${Number(pkg.price || 0).toFixed(2)} ${pkg.currency || 'USD'}**\n` +
+          `${pkg.description ? `_${pkg.description.slice(0, 110)}_` : ''}`
+      );
+      const embed = new EmbedBuilder()
+        .setColor(0xfbbf24)
+        .setTitle('🏪 Магазин Pixel Village (Tebex)')
+        .setDescription(
+          lines.length
+            ? lines.join('\n\n').slice(0, 3800)
+            : 'Пакети тимчасово недоступні. Перегляньте магазин на сайті!'
+        )
+        .setFooter({ text: 'Оплата та миттєве зарахування золота на pixel-village.online' })
+        .setTimestamp();
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('🛒 Відкрити магазин на сайті')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://pixel-village.online/#store')
+      );
+      await interaction.editReply({ embeds: [embed], components: [row] });
     } else if (commandName === 'updates') {
       await interaction.deferReply();
       const ver = await apiGet('/api/version');
@@ -534,16 +768,18 @@ client.on('interactionCreate', async interaction => {
       const embed = new EmbedBuilder()
         .setColor(0x22c55e)
         .setTitle('⬇️ Завантажити Pixel Village')
-        .setDescription('Обери свою платформу та приєднуйся до нашого світу!')
+        .setDescription('Обери свою платформу на офіційному сайті та приєднуйся до нашого світу!')
         .addFields(
-          { name: '🪟 Windows', value: '[PixelVillage.exe](https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage.exe)', inline: true },
-          { name: '🍎 macOS', value: '[PixelVillage-macOS.dmg](https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-macOS.dmg)', inline: true },
-          { name: '🐧 Linux', value: '[PixelVillage](https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage)', inline: true },
-          { name: '🤖 Android', value: '[PixelVillage-android.apk](https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-android.apk)', inline: true },
-          { name: '📱 iOS', value: '[PixelVillage-iOS.ipa](https://github.com/gertyn230/game-releases/releases/latest/download/PixelVillage-iOS.ipa)', inline: true },
-          { name: '🌐 Сайт', value: '[pixel-village.online](https://pixel-village.online)', inline: true }
+          { name: '🪟 Windows / 🍎 macOS / 🐧 Linux / 🤖 Android / 📱 iOS', value: 'https://pixel-village.online/#download' },
+          { name: '🌐 Офіційний сайт', value: 'https://pixel-village.online' }
         );
-      await interaction.reply({ embeds: [embed] });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('⬇️ Завантажити на сайті')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://pixel-village.online/#download')
+      );
+      await interaction.reply({ embeds: [embed], components: [row] });
     } else if (commandName === 'say') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
