@@ -3749,6 +3749,7 @@ async fn api_store_checkout(
     }
 
     let client_ip = get_client_ip(&headers);
+    let private_key = std::env::var("TEBEX_PRIVATE_KEY").unwrap_or_default().trim().to_string();
     let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().unwrap_or_else(|_| reqwest::Client::new());
 
     let mut basket_body = serde_json::json!({
@@ -3756,12 +3757,16 @@ async fn api_store_checkout(
         "cancel_url": "https://pixel-village.online/?store=cancel#store",
         "custom": { "username": username }
     });
-    if client_ip.parse::<std::net::IpAddr>().is_ok() {
+    if !private_key.is_empty() && client_ip.parse::<std::net::IpAddr>().is_ok() {
         basket_body["ip_address"] = serde_json::json!(client_ip);
     }
 
     let basket_url = format!("https://headless.tebex.io/api/accounts/{}/baskets", urlencoding::encode(&token));
-    let basket_resp = match client.post(&basket_url).json(&basket_body).send().await {
+    let mut basket_req = client.post(&basket_url).json(&basket_body);
+    if !private_key.is_empty() {
+        basket_req = basket_req.basic_auth(&token, Some(&private_key));
+    }
+    let basket_resp = match basket_req.send().await {
         Ok(r) => r,
         Err(e) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "success": false, "message": format!("Помилка з'єднання з Tebex: {}", e) }))).into_response(),
     };
