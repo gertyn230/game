@@ -19,7 +19,7 @@ const DATA_DIR = '/app/data';
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 if (!TOKEN) {
-  console.error('❌ DISCORD_BOT_TOKEN не задано в змінних середовища!');
+  console.error('❌ DISCORD_BOT_TOKEN is not set in environment variables!');
   process.exit(1);
 }
 
@@ -50,7 +50,7 @@ function saveConfig() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(botConfig, null, 2));
   } catch (err) {
-    console.error('⚠️ Не вдалося зберегти config.json:', err.message);
+    console.error('⚠️ Failed to save config.json:', err.message);
   }
 }
 
@@ -72,20 +72,20 @@ const ROLE_TAGS = {
 };
 
 const ITEM_NAMES = [
-  'Дерево',
-  'Камінь',
-  'Вугілля',
-  'Залізо',
-  'Смажена риба',
-  'Ягода',
-  'Хліб',
-  'Дошка',
-  'Палиця',
-  'Цегла',
-  'Золотий зливок',
-  'Діамант',
-  'Риба',
-  'Велика риба',
+  'Wood',
+  'Stone',
+  'Coal',
+  'Iron',
+  'Cooked Fish',
+  'Berry',
+  'Bread',
+  'Plank',
+  'Stick',
+  'Brick',
+  'Gold Ingot',
+  'Diamond',
+  'Fish',
+  'Big Fish',
 ];
 
 async function apiGet(reqPath, auth = false) {
@@ -121,151 +121,151 @@ async function apiPost(reqPath, body, auth = true) {
 const commands = [
   new SlashCommandBuilder()
     .setName('status')
-    .setDescription('Показати статус сервера Pixel Village, онлайн та версію гри'),
+    .setDescription('Show Pixel Village server status, online count, and game version'),
   new SlashCommandBuilder()
     .setName('online')
-    .setDescription('Список гравців, які зараз знаходяться у грі'),
+    .setDescription('List players currently online in the game'),
   new SlashCommandBuilder()
     .setName('top')
-    .setDescription('Таблиця лідерів Pixel Village (Топ-10)')
+    .setDescription('Pixel Village Leaderboards (Top 10)')
     .addStringOption(opt =>
       opt
         .setName('category')
-        .setDescription('Категорія рейтингу')
+        .setDescription('Leaderboard category')
         .setRequired(false)
         .addChoices(
-          { name: '🏆 Очки', value: 'score' },
-          { name: '🪙 Золото', value: 'gold' },
-          { name: '🐟 Рибалка', value: 'big_fish' },
-          { name: '🏠 Будинки', value: 'houses' }
+          { name: '🏆 Score', value: 'score' },
+          { name: '🪙 Gold', value: 'gold' },
+          { name: '🐟 Fishing', value: 'big_fish' },
+          { name: '🏠 Houses', value: 'houses' }
         )
     ),
   new SlashCommandBuilder()
     .setName('player')
-    .setDescription('Публічний профіль гравця Pixel Village')
-    .addStringOption(opt => opt.setName('name').setDescription('Нікнейм гравця').setRequired(true)),
+    .setDescription('View a Pixel Village player public profile')
+    .addStringOption(opt => opt.setName('name').setDescription('Player username').setRequired(true)),
   new SlashCommandBuilder()
     .setName('market')
-    .setDescription('Актуальні пропозиції на ігровому ринку'),
+    .setDescription('View active offers on the in-game market'),
   new SlashCommandBuilder()
     .setName('link')
-    .setDescription('Привʼязати Discord до ігрового акаунта за кодом з кабінету')
-    .addStringOption(opt => opt.setName('code').setDescription('Код із кабінету').setRequired(true)),
+    .setDescription('Link your Discord account to your game account using a code')
+    .addStringOption(opt => opt.setName('code').setDescription('Code from your account dashboard').setRequired(true)),
   new SlashCommandBuilder()
     .setName('updates')
-    .setDescription('Остання версія та новини оновлень Pixel Village'),
+    .setDescription('Latest Pixel Village version and update notes'),
   new SlashCommandBuilder()
     .setName('download')
-    .setDescription('Посилання на завантаження Pixel Village для всіх платформ'),
+    .setDescription('Download links for Pixel Village on all platforms'),
   new SlashCommandBuilder()
     .setName('store')
-    .setDescription('Магазин золота Pixel Village (Tebex) та актуальні пакети'),
+    .setDescription('Pixel Village Gold Store (Tebex) and available packages'),
   new SlashCommandBuilder()
     .setName('setup-chat')
-    .setDescription('Призначити цей канал мостом для ігрового чату (Гра ↔ Discord)')
+    .setDescription('Set this channel as the in-game chat bridge (Game ↔ Discord)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('setup-reports')
-    .setDescription('Призначити цей канал для сповіщень про скарги, тікети та рекорди')
+    .setDescription('Set this channel for player reports, tickets, and fishing records')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('setup-news')
-    .setDescription('Призначити цей канал для авто-анонсів оновлень та івентів (з пінгом ролей)')
+    .setDescription('Set this channel for automatic update & event announcements with role pings')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('setup-roles')
-    .setDescription('Опублікувати панель вибору ролей кнопками (Новини, Івенти, Ринок)')
+    .setDescription('Post a self-assignable role button panel (News, Events, Market)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('say')
-    .setDescription('Надіслати оголошення у гру (для адміністраторів)')
+    .setDescription('Send an in-game announcement (for administrators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
     .addStringOption(opt =>
-      opt.setName('message').setDescription('Текст оголошення').setRequired(true).setMaxLength(200)
+      opt.setName('message').setDescription('Announcement text').setRequired(true).setMaxLength(200)
     ),
   new SlashCommandBuilder()
     .setName('mute')
-    .setDescription('Видати мут гравцю в ігровому чаті (для модераторів)')
+    .setDescription('Mute a player in the in-game chat (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-    .addStringOption(opt => opt.setName('player').setDescription('Нікнейм гравця').setRequired(true))
+    .addStringOption(opt => opt.setName('player').setDescription('Player username').setRequired(true))
     .addIntegerOption(opt =>
-      opt.setName('hours').setDescription('Тривалість у годинах (порожньо = назавжди)').setMinValue(1).setMaxValue(8760)
+      opt.setName('hours').setDescription('Duration in hours (empty = permanent)').setMinValue(1).setMaxValue(8760)
     )
-    .addStringOption(opt => opt.setName('reason').setDescription('Причина муту').setMaxLength(150)),
+    .addStringOption(opt => opt.setName('reason').setDescription('Mute reason').setMaxLength(150)),
   new SlashCommandBuilder()
     .setName('unmute')
-    .setDescription('Зняти мут з гравця (для модераторів)')
+    .setDescription('Unmute a player (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-    .addStringOption(opt => opt.setName('player').setDescription('Нікнейм гравця').setRequired(true)),
+    .addStringOption(opt => opt.setName('player').setDescription('Player username').setRequired(true)),
   new SlashCommandBuilder()
     .setName('ban')
-    .setDescription('Забанити гравця на сервері (для модераторів)')
+    .setDescription('Ban a player from the server (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
-    .addStringOption(opt => opt.setName('player').setDescription('Нікнейм гравця').setRequired(true))
+    .addStringOption(opt => opt.setName('player').setDescription('Player username').setRequired(true))
     .addIntegerOption(opt =>
-      opt.setName('hours').setDescription('Тривалість у годинах (порожньо = назавжди)').setMinValue(1).setMaxValue(8760)
+      opt.setName('hours').setDescription('Duration in hours (empty = permanent)').setMinValue(1).setMaxValue(8760)
     )
-    .addStringOption(opt => opt.setName('reason').setDescription('Причина бану').setMaxLength(150)),
+    .addStringOption(opt => opt.setName('reason').setDescription('Ban reason').setMaxLength(150)),
   new SlashCommandBuilder()
     .setName('unban')
-    .setDescription('Розбанити гравця (для модераторів)')
+    .setDescription('Unban a player (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
-    .addStringOption(opt => opt.setName('player').setDescription('Нікнейм гравця').setRequired(true)),
+    .addStringOption(opt => opt.setName('player').setDescription('Player username').setRequired(true)),
   new SlashCommandBuilder()
     .setName('kick')
-    .setDescription('Кікнути гравця з сервера (для модераторів)')
+    .setDescription('Kick a player from the server (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
-    .addStringOption(opt => opt.setName('player').setDescription('Нікнейм гравця').setRequired(true))
-    .addStringOption(opt => opt.setName('reason').setDescription('Причина кіку').setMaxLength(150)),
+    .addStringOption(opt => opt.setName('player').setDescription('Player username').setRequired(true))
+    .addStringOption(opt => opt.setName('reason').setDescription('Kick reason').setMaxLength(150)),
   new SlashCommandBuilder()
     .setName('tickets')
-    .setDescription('Переглянути останні відкриті звернення та скарги (для модераторів)')
+    .setDescription('View recent open support tickets and reports (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
   new SlashCommandBuilder()
     .setName('ticket-reply')
-    .setDescription('Відповісти на тікет і оновити його статус (для модераторів)')
+    .setDescription('Reply to a ticket and update its status (for moderators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-    .addIntegerOption(opt => opt.setName('id').setDescription('ID тікета').setRequired(true))
-    .addStringOption(opt => opt.setName('reply').setDescription('Відповідь модератора').setRequired(true).setMaxLength(500))
+    .addIntegerOption(opt => opt.setName('id').setDescription('Ticket ID').setRequired(true))
+    .addStringOption(opt => opt.setName('reply').setDescription('Moderator reply').setRequired(true).setMaxLength(500))
     .addStringOption(opt =>
       opt
         .setName('status')
-        .setDescription('Новий статус')
+        .setDescription('New status')
         .addChoices(
-          { name: 'Закрито (resolved)', value: 'resolved' },
-          { name: 'В роботі (in_progress)', value: 'in_progress' }
+          { name: 'Resolved', value: 'resolved' },
+          { name: 'In Progress', value: 'in_progress' }
         )
     ),
   new SlashCommandBuilder()
     .setName('promo-create')
-    .setDescription('Створити промокод (для адміністраторів)')
+    .setDescription('Create a promo code (for administrators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-    .addStringOption(opt => opt.setName('code').setDescription('Код промокоду (напр. SUMMER2026)').setRequired(true))
-    .addStringOption(opt => opt.setName('reward').setDescription('Нагорода (напр. 100 золота або 50g)').setRequired(true))
-    .addIntegerOption(opt => opt.setName('limit').setDescription('Макс. використань (за замовчуванням 50)').setMinValue(1).setMaxValue(10000)),
+    .addStringOption(opt => opt.setName('code').setDescription('Promo code (e.g. SUMMER2026)').setRequired(true))
+    .addStringOption(opt => opt.setName('reward').setDescription('Reward (e.g. 100 gold or 50g)').setRequired(true))
+    .addIntegerOption(opt => opt.setName('limit').setDescription('Max uses (default 50)').setMinValue(1).setMaxValue(10000)),
   new SlashCommandBuilder()
     .setName('event')
-    .setDescription('Запустити або зупинити серверний івент у грі (для адміністраторів)')
+    .setDescription('Start or stop a server-wide in-game event (for administrators)')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addSubcommand(sub =>
       sub
         .setName('start')
-        .setDescription('Запустити івент')
+        .setDescription('Start an event')
         .addStringOption(opt =>
           opt
             .setName('kind')
-            .setDescription('Тип івенту')
+            .setDescription('Event type')
             .setRequired(true)
             .addChoices(
-              { name: '🪙 Золота лихоманка (×2 ресурси/золото)', value: 'gold_rush' },
-              { name: '🎣 Фестиваль рибалки (×2 кльов)', value: 'fishing_fest' },
-              { name: '🌑 Кривавий місяць (×2 полювання)', value: 'blood_moon' },
-              { name: '☄️ Зоряний дощ (відновити ресурси)', value: 'meteor_shower' }
+              { name: '🪙 Gold Rush (×2 resources/gold)', value: 'gold_rush' },
+              { name: '🎣 Fishing Festival (×2 catch rate)', value: 'fishing_fest' },
+              { name: '🌑 Blood Moon (×2 hunting)', value: 'blood_moon' },
+              { name: '☄️ Meteor Shower (restore resources)', value: 'meteor_shower' }
             )
         )
-        .addIntegerOption(opt => opt.setName('minutes').setDescription('Тривалість у хвилинах (1-120)').setMinValue(1).setMaxValue(120))
+        .addIntegerOption(opt => opt.setName('minutes').setDescription('Duration in minutes (1-120)').setMinValue(1).setMaxValue(120))
     )
-    .addSubcommand(sub => sub.setName('stop').setDescription('Зупинити активний івент')),
+    .addSubcommand(sub => sub.setName('stop').setDescription('Stop the active event')),
 ].map(c => c.toJSON());
 
 async function updatePresence() {
@@ -274,12 +274,12 @@ async function updatePresence() {
     const count = Number(data.count || 0);
     client.user?.setPresence({
       status: 'online',
-      activities: [{ name: `Pixel Village • Онлайн: ${count}`, type: ActivityType.Playing }],
+      activities: [{ name: `Pixel Village • Online: ${count}`, type: ActivityType.Playing }],
     });
   } catch {
     client.user?.setPresence({
       status: 'idle',
-      activities: [{ name: 'Pixel Village • Перевірка сервера...', type: ActivityType.Watching }],
+      activities: [{ name: 'Pixel Village • Checking server...', type: ActivityType.Watching }],
     });
   }
 }
@@ -301,11 +301,11 @@ async function pollServerEvents() {
         if (ch && ch.isTextBased()) {
           const embed = new EmbedBuilder()
             .setColor(0xef4444)
-            .setTitle('⚠️ Нова скарга з гри')
+            .setTitle('⚠️ New In-Game Report')
             .addFields(
-              { name: 'Від кого', value: ev.reporter || '?', inline: true },
-              { name: 'На кого', value: ev.target || '?', inline: true },
-              { name: 'Причина', value: ev.reason || '-' }
+              { name: 'Reporter', value: ev.reporter || '?', inline: true },
+              { name: 'Target', value: ev.target || '?', inline: true },
+              { name: 'Reason', value: ev.reason || '-' }
             )
             .setTimestamp();
           await ch.send({ embeds: [embed] }).catch(() => {});
@@ -315,11 +315,11 @@ async function pollServerEvents() {
         if (ch && ch.isTextBased()) {
           const embed = new EmbedBuilder()
             .setColor(0xf59e0b)
-            .setTitle('📩 Нове звернення (Тікет)')
+            .setTitle('📩 New Support Ticket')
             .addFields(
-              { name: 'Гравець', value: ev.player || '?', inline: true },
-              { name: 'Тип', value: ev.ticket_type || 'тікет', inline: true },
-              { name: 'Тема', value: ev.subject || '-' }
+              { name: 'Player', value: ev.player || '?', inline: true },
+              { name: 'Type', value: ev.ticket_type || 'ticket', inline: true },
+              { name: 'Subject', value: ev.subject || '-' }
             )
             .setTimestamp();
           await ch.send({ embeds: [embed] }).catch(() => {});
@@ -329,14 +329,18 @@ async function pollServerEvents() {
         if (targetId) {
           const ch = await client.channels.fetch(targetId).catch(() => null);
           if (ch && ch.isTextBased()) {
-            await ch.send(`🎣 **Новий рекорд рибалки!** Гравець **${ev.player}** спіймав гіганта вагою **${Number(ev.weight).toFixed(2)} кг**!`).catch(() => {});
+            await ch
+              .send(`🎣 **New Fishing Record!** **${ev.player}** caught a giant weighing **${Number(ev.weight).toFixed(2)} kg**!`)
+              .catch(() => {});
           }
         }
       } else if (ev.type === 'SaleDm' && ev.discord_id) {
         const user = await client.users.fetch(ev.discord_id).catch(() => null);
         if (user) {
-          const itemName = ITEM_NAMES[ev.item] || `Предмет #${ev.item}`;
-          await user.send(`🪙 Твій лот на ринку (**${itemName} ×${ev.qty}**) купили за **${ev.gold} золота**!`).catch(() => {});
+          const itemName = ITEM_NAMES[ev.item] || `Item #${ev.item}`;
+          await user
+            .send(`🪙 Your market listing (**${itemName} ×${ev.qty}**) was bought for **${ev.gold} gold**!`)
+            .catch(() => {});
         }
       } else if (ev.type === 'Event') {
         const newsId = botConfig.newsChannelId;
@@ -348,8 +352,8 @@ async function pollServerEvents() {
             const eventRole = ev.active && ch.guild ? await findSelfRole(ch.guild, 'events') : null;
             const ping = eventRole ? `<@&${eventRole.id}> ` : '';
             const msg = ev.active
-              ? `${ping}🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`
-              : `⏹️ Івент **${ev.title}** завершено.`;
+              ? `${ping}🎉 **EVENT STARTED (${ev.minutes} min):** ${ev.title}! Hop into the game!`
+              : `⏹️ Event **${ev.title}** has ended.`;
             await ch
               .send({
                 content: msg,
@@ -362,7 +366,7 @@ async function pollServerEvents() {
           const chatCh = await client.channels.fetch(chatId).catch(() => null);
           if (chatCh && chatCh.isTextBased()) {
             await chatCh
-              .send(`🎉 **ІВЕНТ РОЗПОЧАВСЯ (${ev.minutes} хв):** ${ev.title}! Заходьте у гру!`)
+              .send(`🎉 **EVENT STARTED (${ev.minutes} min):** ${ev.title}! Hop into the game!`)
               .catch(() => {});
           }
         }
@@ -377,9 +381,9 @@ async function syncDiscordRoles() {
     const data = await apiGet('/api/bot/player-roles', true);
     const players = data.players || [];
     for (const guild of client.guilds.cache.values()) {
-      const roleFisher = guild.roles.cache.find(r => r.name.toLowerCase() === 'рибалка');
-      const roleBuilder = guild.roles.cache.find(r => r.name.toLowerCase() === 'будівельник');
-      const roleTop = guild.roles.cache.find(r => r.name.toLowerCase() === 'топ-гравець');
+      const roleFisher = guild.roles.cache.find(r => ['fisher', 'рибалка'].includes(r.name.toLowerCase()));
+      const roleBuilder = guild.roles.cache.find(r => ['builder', 'будівельник'].includes(r.name.toLowerCase()));
+      const roleTop = guild.roles.cache.find(r => ['top player', 'топ-гравець'].includes(r.name.toLowerCase()));
       if (!roleFisher && !roleBuilder && !roleTop) continue;
       for (const p of players) {
         const member = await guild.members.fetch(p.discord_id).catch(() => null);
@@ -399,9 +403,9 @@ async function syncDiscordRoles() {
 }
 
 const SELF_ROLES = {
-  news: { name: 'Новини', emoji: '📰', color: 0x38bdf8, style: ButtonStyle.Primary },
-  events: { name: 'Івенти', emoji: '🎉', color: 0x22c55e, style: ButtonStyle.Success },
-  market: { name: 'Ринок', emoji: '🛒', color: 0xf59e0b, style: ButtonStyle.Secondary },
+  news: { name: 'News', aliases: ['news', 'новини'], emoji: '📰', color: 0x38bdf8, style: ButtonStyle.Primary },
+  events: { name: 'Events', aliases: ['events', 'івенти'], emoji: '🎉', color: 0x22c55e, style: ButtonStyle.Success },
+  market: { name: 'Market', aliases: ['market', 'ринок'], emoji: '🛒', color: 0xf59e0b, style: ButtonStyle.Secondary },
 };
 
 async function findSelfRole(guild, key) {
@@ -413,7 +417,9 @@ async function findSelfRole(guild, key) {
     const byId = guild.roles.cache.get(savedId) || (await guild.roles.fetch(savedId).catch(() => null));
     if (byId) return byId;
   }
-  const byName = guild.roles.cache.find(r => r.name.toLowerCase().includes(meta.name.toLowerCase()));
+  const byName = guild.roles.cache.find(r =>
+    meta.aliases.some(alias => r.name.toLowerCase().includes(alias))
+  );
   if (byName) {
     botConfig.roles[key] = byName.id;
     saveConfig();
@@ -431,7 +437,7 @@ async function ensureSelfRole(guild, key) {
     name: meta.name,
     color: meta.color,
     mentionable: false,
-    reason: 'Автоматичне створення ролі панелі Pixel Village',
+    reason: 'Pixel Village self-assignable notification role',
   });
   botConfig.roles[key] = created.id;
   saveConfig();
@@ -458,16 +464,16 @@ async function checkVersionUpdates() {
     const changes = Array.isArray(ver.changes) ? ver.changes.map(c => `• ${c}`).join('\n') : '';
     const body =
       latest && (latest.description || latest.content)
-        ? `**${latest.title || `Оновлення v${ver.version}`}**\n${latest.description || latest.content}`.slice(0, 1800)
-        : changes || 'Нове оновлення вже доступне на сайті!';
+        ? `**${latest.title || `Update v${ver.version}`}**\n${latest.description || latest.content}`.slice(0, 1800)
+        : changes || 'A new update is now available on our website!';
 
     const embed = new EmbedBuilder()
       .setColor(0xa855f7)
-      .setTitle(`🚀 Вийшло оновлення Pixel Village v${ver.version}!`)
+      .setTitle(`🚀 Pixel Village v${ver.version} is out!`)
       .setDescription(body)
       .addFields(
-        { name: '⬇️ Завантажити гру', value: 'https://pixel-village.online/#download', inline: true },
-        { name: '📰 Усі новини', value: 'https://pixel-village.online/#updates', inline: true }
+        { name: '⬇️ Download Game', value: 'https://pixel-village.online/#download', inline: true },
+        { name: '📰 All News', value: 'https://pixel-village.online/#updates', inline: true }
       )
       .setFooter({ text: 'pixel-village.online' })
       .setTimestamp();
@@ -482,20 +488,20 @@ async function checkVersionUpdates() {
     botConfig.lastAnnouncedVersion = ver.version;
     saveConfig();
   } catch (err) {
-    console.error('⚠️ Помилка перевірки оновлень:', err.message);
+    console.error('⚠️ Update check error:', err.message);
   }
 }
 
 client.once('ready', async () => {
-  console.log(`✅ Бот запущений як ${client.user.tag}`);
+  console.log(`✅ Bot logged in as ${client.user.tag}`);
   try {
     await client.application.commands.set([]).catch(() => {});
     for (const guild of client.guilds.cache.values()) {
       await guild.commands.set(commands);
     }
-    console.log(`✅ Slash-команди зареєстровано миттєво для всіх серверів (${commands.length} шт.)`);
+    console.log(`✅ Slash commands registered instantly for all guilds (${commands.length})`);
   } catch (err) {
-    console.error('⚠️ Помилка реєстрації команд:', err);
+    console.error('⚠️ Command registration error:', err);
   }
   await updatePresence();
   setInterval(updatePresence, 45_000);
@@ -522,7 +528,7 @@ client.on('messageCreate', async message => {
 function requireStaffKey(interaction) {
   if (!ADMIN_KEY) {
     interaction.reply({
-      content: '❌ На боті не налаштовано `ADMIN_KEY` для модераторських команд.',
+      content: '❌ `ADMIN_KEY` is not configured on the bot for staff commands.',
       ephemeral: true,
     });
     return true;
@@ -537,22 +543,22 @@ client.on('interactionCreate', async interaction => {
     try {
       const role = await ensureSelfRole(interaction.guild, key);
       if (!role) {
-        await interaction.reply({ content: '❌ Не вдалося знайти або створити роль.', ephemeral: true });
+        await interaction.reply({ content: '❌ Could not find or create that role.', ephemeral: true });
         return;
       }
       const member = await interaction.guild.members.fetch(interaction.user.id);
       if (member.roles.cache.has(role.id)) {
         await member.roles.remove(role);
-        await interaction.reply({ content: `➖ Роль **${role.name}** знято.`, ephemeral: true });
+        await interaction.reply({ content: `➖ Removed the **${role.name}** role.`, ephemeral: true });
       } else {
         await member.roles.add(role);
-        await interaction.reply({ content: `✅ Тобі видано роль **${role.name}**!`, ephemeral: true });
+        await interaction.reply({ content: `✅ You now have the **${role.name}** role!`, ephemeral: true });
       }
     } catch (err) {
       const msg =
         err?.code === 50013
-          ? '❌ Бот не має прав видавати цю роль. Перевірте право **Manage Roles** і підніміть роль бота вище за цільові ролі в налаштуваннях сервера.'
-          : `⚠️ Помилка видачі ролі: ${err.message}`;
+          ? '❌ The bot lacks permission to assign this role. Enable **Manage Roles** and move the bot role above the target roles in Server Settings.'
+          : `⚠️ Role assignment error: ${err.message}`;
       await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
     }
     return;
@@ -572,14 +578,14 @@ client.on('interactionCreate', async interaction => {
       const names = (players.players || []).map(p => p.name).filter(Boolean);
       const embed = new EmbedBuilder()
         .setColor(0x58b85f)
-        .setTitle('🏡 Статус сервера Pixel Village')
+        .setTitle('🏡 Pixel Village Server Status')
         .addFields(
-          { name: '🟢 Стан', value: 'Онлайн', inline: true },
-          { name: '👥 Гравців у грі', value: `${players.count ?? 0}`, inline: true },
-          { name: '📦 Версія', value: `v${ver.version || '?'}`, inline: true },
+          { name: '🟢 Status', value: 'Online', inline: true },
+          { name: '👥 Players Online', value: `${players.count ?? 0}`, inline: true },
+          { name: '📦 Version', value: `v${ver.version || '?'}`, inline: true },
           {
-            name: '🎮 Зараз у грі',
-            value: names.length ? names.slice(0, 25).join(', ') : 'Поки що нікого немає',
+            name: '🎮 Currently Playing',
+            value: names.length ? names.slice(0, 25).join(', ') : 'No players online right now',
           }
         )
         .setFooter({ text: 'pixel-village.online' })
@@ -588,11 +594,11 @@ client.on('interactionCreate', async interaction => {
     } else if (commandName === 'online') {
       await interaction.deferReply();
       const data = await apiGet('/api/players');
-      const list = (data.players || []).map((p, i) => `${i + 1}. **${p.name || 'Гравець'}**`);
+      const list = (data.players || []).map((p, i) => `${i + 1}. **${p.name || 'Player'}**`);
       const embed = new EmbedBuilder()
         .setColor(0x38bdf8)
-        .setTitle(`👥 Онлайн у Pixel Village (${data.count ?? 0})`)
-        .setDescription(list.length ? list.slice(0, 30).join('\n') : 'Зараз на сервері немає гравців.')
+        .setTitle(`👥 Online in Pixel Village (${data.count ?? 0})`)
+        .setDescription(list.length ? list.slice(0, 30).join('\n') : 'No players are currently online.')
         .setTimestamp();
       await interaction.editReply({ embeds: [embed] });
     } else if (commandName === 'top') {
@@ -601,17 +607,17 @@ client.on('interactionCreate', async interaction => {
       const data = await apiGet('/api/leaderboard');
       const rows = data[cat] || [];
       const titles = {
-        score: '🏆 Топ-10 за очками',
-        gold: '🪙 Топ-10 за золотом',
-        big_fish: '🐟 Топ-10 рибалок',
-        houses: '🏠 Топ-10 будівельників',
+        score: '🏆 Top 10 by Score',
+        gold: '🪙 Top 10 by Gold',
+        big_fish: '🐟 Top 10 Fishers',
+        houses: '🏠 Top 10 Builders',
       };
       const lines = rows.map((r, i) => {
         const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `**${i + 1}.**`;
         const tag = ROLE_TAGS[r.role] ? `\`${ROLE_TAGS[r.role]}\` ` : '';
         const val =
           cat === 'big_fish'
-            ? `${Number(r.big_fish || 0).toFixed(2)} кг`
+            ? `${Number(r.big_fish || 0).toFixed(2)} kg`
             : cat === 'gold'
               ? `🪙 ${r.gold}`
               : cat === 'houses'
@@ -621,9 +627,9 @@ client.on('interactionCreate', async interaction => {
       });
       const embed = new EmbedBuilder()
         .setColor(0xfbbf24)
-        .setTitle(titles[cat] || '🏆 Таблиця лідерів')
-        .setDescription(lines.length ? lines.join('\n') : 'Поки що немає даних.')
-        .setFooter({ text: 'Повна таблиця також на сайті pixel-village.online' })
+        .setTitle(titles[cat] || '🏆 Leaderboards')
+        .setDescription(lines.length ? lines.join('\n') : 'No data available yet.')
+        .setFooter({ text: 'Full leaderboards are also on pixel-village.online' })
         .setTimestamp();
       await interaction.editReply({ embeds: [embed] });
     } else if (commandName === 'player') {
@@ -634,14 +640,14 @@ client.on('interactionCreate', async interaction => {
       const tag = ROLE_TAGS[p.role] ? `${ROLE_TAGS[p.role]} ` : '';
       const embed = new EmbedBuilder()
         .setColor(data.online ? 0x22c55e : 0x64748b)
-        .setTitle(`${tag}${p.username} (${data.online ? '🟢 Онлайн' : '⚪ Офлайн'})`)
+        .setTitle(`${tag}${p.username} (${data.online ? '🟢 Online' : '⚪ Offline'})`)
         .addFields(
-          { name: '⭐ Очки', value: `${p.score}`, inline: true },
-          { name: '🪙 Золото', value: `${p.gold}`, inline: true },
-          { name: '🏠 Будинки', value: `${p.houses}`, inline: true },
-          { name: '🐟 Рекорд риби', value: `${Number(p.big_fish || 0).toFixed(2)} кг`, inline: true },
-          { name: '🔥 Серія днів', value: `${p.daily_streak || 0}`, inline: true },
-          { name: '💬 Discord', value: p.discord_linked ? p.discord_username || 'Привʼязано' : 'Не привʼязано', inline: true }
+          { name: '⭐ Score', value: `${p.score}`, inline: true },
+          { name: '🪙 Gold', value: `${p.gold}`, inline: true },
+          { name: '🏠 Houses', value: `${p.houses}`, inline: true },
+          { name: '🐟 Best Fish', value: `${Number(p.big_fish || 0).toFixed(2)} kg`, inline: true },
+          { name: '🔥 Daily Streak', value: `${p.daily_streak || 0}`, inline: true },
+          { name: '💬 Discord', value: p.discord_linked ? p.discord_username || 'Linked' : 'Not linked', inline: true }
         )
         .setTimestamp();
       await interaction.editReply({ embeds: [embed] });
@@ -650,12 +656,12 @@ client.on('interactionCreate', async interaction => {
       const data = await apiGet('/api/market');
       const offers = (data.offers || []).slice(0, 15);
       const lines = offers.map(
-        o => `**#${o.id}** — **${ITEM_NAMES[o.item] || `#${o.item}`}** ×${o.qty} • 🪙 **${o.price}** (продавець: ${o.seller_name})`
+        o => `**#${o.id}** — **${ITEM_NAMES[o.item] || `#${o.item}`}** ×${o.qty} • 🪙 **${o.price}** (seller: ${o.seller_name})`
       );
       const embed = new EmbedBuilder()
         .setColor(0xf59e0b)
-        .setTitle(`🏪 Ігровий ринок (${data.count || 0} лотів)`)
-        .setDescription(lines.length ? lines.join('\n') : 'На ринку зараз порожньо.')
+        .setTitle(`🏪 In-Game Market (${data.count || 0} listings)`)
+        .setDescription(lines.length ? lines.join('\n') : 'The market is currently empty.')
         .setTimestamp();
       await interaction.editReply({ embeds: [embed] });
     } else if (commandName === 'link') {
@@ -667,15 +673,15 @@ client.on('interactionCreate', async interaction => {
         discord_id: interaction.user.id,
         discord_username: interaction.user.username,
       });
-      await interaction.editReply(`✅ Акаунт **${res.username}** успішно привʼязано до твого Discord!`);
+      await interaction.editReply(`✅ Account **${res.username}** has been linked to your Discord!`);
     } else if (commandName === 'setup-chat') {
       botConfig.chatChannelId = interaction.channelId;
       saveConfig();
-      await interaction.reply({ content: `✅ Канал <#${interaction.channelId}> призначено як міст ігрового чату!`, ephemeral: true });
+      await interaction.reply({ content: `✅ Channel <#${interaction.channelId}> set as the in-game chat bridge!`, ephemeral: true });
     } else if (commandName === 'setup-reports') {
       botConfig.reportsChannelId = interaction.channelId;
       saveConfig();
-      await interaction.reply({ content: `✅ Канал <#${interaction.channelId}> призначено для сповіщень про скарги, тікети та рекорди!`, ephemeral: true });
+      await interaction.reply({ content: `✅ Channel <#${interaction.channelId}> set for reports, tickets, and fishing records!`, ephemeral: true });
     } else if (commandName === 'setup-news') {
       botConfig.newsChannelId = interaction.channelId;
       const ver = await apiGet('/api/version').catch(() => null);
@@ -684,12 +690,12 @@ client.on('interactionCreate', async interaction => {
       }
       saveConfig();
       await interaction.reply({
-        content: `✅ Канал <#${interaction.channelId}> призначено для авто-анонсів оновлень та івентів (з пінгом ролей **Новини** та **Івенти**)!`,
+        content: `✅ Channel <#${interaction.channelId}> set for automatic update & event announcements (with **News** and **Events** role pings)!`,
         ephemeral: true,
       });
     } else if (commandName === 'setup-roles') {
       if (!interaction.guild) {
-        await interaction.reply({ content: '❌ Ця команда працює лише на сервері.', ephemeral: true });
+        await interaction.reply({ content: '❌ This command can only be used inside a server.', ephemeral: true });
         return;
       }
       await interaction.deferReply({ ephemeral: true });
@@ -708,18 +714,18 @@ client.on('interactionCreate', async interaction => {
       );
       const panelEmbed = new EmbedBuilder()
         .setColor(0x58b85f)
-        .setTitle('🎭 Вибір ролей сповіщень Pixel Village')
+        .setTitle('🎭 Pixel Village Notification Roles')
         .setDescription(
-          'Натискай кнопки нижче, щоб отримувати або прибирати ролі сповіщень:\n\n' +
-            '📰 **Новини** — вихід нових версій та важливі патчі\n' +
-            '🎉 **Івенти** — старт Золотої лихоманки, Зоряного дощу та інших подій\n' +
-            '🛒 **Ринок** — новини торгівлі, акції та пропозиції гравців'
+          'Click the buttons below to toggle notification roles:\n\n' +
+            '📰 **News** — new game versions and important patch notes\n' +
+            '🎉 **Events** — Gold Rush, Meteor Shower, and server event alerts\n' +
+            '🛒 **Market** — trading updates, deals, and market activity'
         )
-        .setFooter({ text: 'Натисни ще раз на кнопку, щоб зняти роль' });
+        .setFooter({ text: 'Click a button again anytime to remove the role' });
       await interaction.channel.send({ embeds: [panelEmbed], components: [row] });
       await interaction.editReply(
-        `✅ Панель ролей опубліковано! Привʼязані ролі: ${createdOrLinked.join(', ')}.\n` +
-          `⚠️ Переконайся, що в налаштуваннях Discord роль бота стоїть **вище** за ці ролі та має право **Manage Roles**.`
+        `✅ Role panel posted! Linked roles: ${createdOrLinked.join(', ')}.\n` +
+          `⚠️ Make sure the bot role is positioned **above** these roles and has **Manage Roles** permission.`
       );
     } else if (commandName === 'store') {
       await interaction.deferReply();
@@ -727,22 +733,22 @@ client.on('interactionCreate', async interaction => {
       const packages = Array.isArray(data.packages) ? data.packages : [];
       const lines = packages.map(
         pkg =>
-          `🪙 **${pkg.name}** (${pkg.gold} золота) — **${Number(pkg.price || 0).toFixed(2)} ${pkg.currency || 'USD'}**\n` +
+          `🪙 **${pkg.name}** (${pkg.gold} gold) — **${Number(pkg.price || 0).toFixed(2)} ${pkg.currency || 'USD'}**\n` +
           `${pkg.description ? `_${pkg.description.slice(0, 110)}_` : ''}`
       );
       const embed = new EmbedBuilder()
         .setColor(0xfbbf24)
-        .setTitle('🏪 Магазин Pixel Village (Tebex)')
+        .setTitle('🏪 Pixel Village Store (Tebex)')
         .setDescription(
           lines.length
             ? lines.join('\n\n').slice(0, 3800)
-            : 'Пакети тимчасово недоступні. Перегляньте магазин на сайті!'
+            : 'Packages are temporarily unavailable. Please visit the store on our website!'
         )
-        .setFooter({ text: 'Оплата та миттєве зарахування золота на pixel-village.online' })
+        .setFooter({ text: 'Secure checkout & instant gold delivery at pixel-village.online' })
         .setTimestamp();
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setLabel('🛒 Відкрити магазин на сайті')
+          .setLabel('🛒 Open Store on Website')
           .setStyle(ButtonStyle.Link)
           .setURL('https://pixel-village.online/#store')
       );
@@ -755,27 +761,27 @@ client.on('interactionCreate', async interaction => {
       const changes = Array.isArray(ver.changes) ? ver.changes.map(c => `• ${c}`).join('\n') : '';
       const embed = new EmbedBuilder()
         .setColor(0xa855f7)
-        .setTitle(`📰 Оновлення Pixel Village (v${ver.version || '?'})`)
+        .setTitle(`📰 Pixel Village Updates (v${ver.version || '?'})`)
         .setDescription(
           latest
             ? `**${latest.title || ''}** (${latest.version || ''})\n${latest.description || latest.content || ''}`.slice(0, 1800)
-            : changes || 'Дивіться всі новини на сайті!'
+            : changes || 'Check out all news on our website!'
         )
-        .addFields({ name: '🌐 Детальніше', value: 'https://pixel-village.online/updates' })
+        .addFields({ name: '🌐 Read More', value: 'https://pixel-village.online/updates' })
         .setTimestamp();
       await interaction.editReply({ embeds: [embed] });
     } else if (commandName === 'download') {
       const embed = new EmbedBuilder()
         .setColor(0x22c55e)
-        .setTitle('⬇️ Завантажити Pixel Village')
-        .setDescription('Обери свою платформу на офіційному сайті та приєднуйся до нашого світу!')
+        .setTitle('⬇️ Download Pixel Village')
+        .setDescription('Choose your platform on our official website and join the world!')
         .addFields(
           { name: '🪟 Windows / 🍎 macOS / 🐧 Linux / 🤖 Android / 📱 iOS', value: 'https://pixel-village.online/#download' },
-          { name: '🌐 Офіційний сайт', value: 'https://pixel-village.online' }
+          { name: '🌐 Official Website', value: 'https://pixel-village.online' }
         );
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setLabel('⬇️ Завантажити на сайті')
+          .setLabel('⬇️ Download on Website')
           .setStyle(ButtonStyle.Link)
           .setURL('https://pixel-village.online/#download')
       );
@@ -785,42 +791,42 @@ client.on('interactionCreate', async interaction => {
       await interaction.deferReply({ ephemeral: true });
       const msg = interaction.options.getString('message', true);
       await apiPost('/api/admin/broadcast', { message: msg, admin: `Discord:${interaction.user.username}` });
-      await interaction.editReply(`📢 Оголошення надіслано у гру:\n> ${msg}`);
+      await interaction.editReply(`📢 Announcement sent to the game:\n> ${msg}`);
     } else if (commandName === 'mute') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       const player = interaction.options.getString('player', true);
       const hours = interaction.options.getInteger('hours');
-      const reason = interaction.options.getString('reason') || 'Порушення правил чату';
+      const reason = interaction.options.getString('reason') || 'Chat rule violation';
       const res = await apiPost('/api/admin/mute', { player, hours, reason, admin: `Discord:${interaction.user.username}` });
-      await interaction.editReply(`🔇 ${res.message || `Гравцю ${player} видано мут`} (причина: ${reason})`);
+      await interaction.editReply(`🔇 ${res.message || `Player ${player} has been muted`} (reason: ${reason})`);
     } else if (commandName === 'unmute') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       const player = interaction.options.getString('player', true);
       const res = await apiPost('/api/admin/unmute', { player });
-      await interaction.editReply(`🔊 ${res.message || `Мут з гравця ${player} знято`}`);
+      await interaction.editReply(`🔊 ${res.message || `Player ${player} has been unmuted`}`);
     } else if (commandName === 'ban') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       const player = interaction.options.getString('player', true);
       const hours = interaction.options.getInteger('hours');
-      const reason = interaction.options.getString('reason') || 'Порушення правил сервера';
+      const reason = interaction.options.getString('reason') || 'Server rule violation';
       const res = await apiPost('/api/admin/ban', { player, hours, reason, admin: `Discord:${interaction.user.username}` });
-      await interaction.editReply(`🔨 ${res.message || `Гравця ${player} забанено`} (причина: ${reason})`);
+      await interaction.editReply(`🔨 ${res.message || `Player ${player} has been banned`} (reason: ${reason})`);
     } else if (commandName === 'unban') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       const player = interaction.options.getString('player', true);
       const res = await apiPost('/api/admin/unban', { player });
-      await interaction.editReply(`✅ ${res.message || `Гравця ${player} розбанено`}`);
+      await interaction.editReply(`✅ ${res.message || `Player ${player} has been unbanned`}`);
     } else if (commandName === 'kick') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       const player = interaction.options.getString('player', true);
-      const reason = interaction.options.getString('reason') || 'Кікнуто модератором з Discord';
+      const reason = interaction.options.getString('reason') || 'Kicked by moderator from Discord';
       const res = await apiPost('/api/admin/kick', { player, reason, admin: `Discord:${interaction.user.username}` });
-      await interaction.editReply(`👢 ${res.message || `Гравця ${player} кікнуто`}`);
+      await interaction.editReply(`👢 ${res.message || `Player ${player} has been kicked`}`);
     } else if (commandName === 'tickets') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
@@ -828,13 +834,13 @@ client.on('interactionCreate', async interaction => {
       const list = Array.isArray(data) ? data : data.tickets || [];
       const open = list.filter(t => t.status === 'open' || t.status === 'in_progress').slice(0, 10);
       if (!open.length) {
-        await interaction.editReply('✅ Відкритих тікетів чи скарг зараз немає.');
+        await interaction.editReply('✅ There are no open tickets or reports right now.');
         return;
       }
-      const lines = open.map(t => `**#${t.id}** [${t.ticket_type || 'тікет'}] **${t.player_name}** — ${t.subject || '(без теми)'}`);
+      const lines = open.map(t => `**#${t.id}** [${t.ticket_type || 'ticket'}] **${t.player_name}** — ${t.subject || '(no subject)'}`);
       const embed = new EmbedBuilder()
         .setColor(0xef4444)
-        .setTitle(`📋 Відкриті звернення (${open.length})`)
+        .setTitle(`📋 Open Tickets (${open.length})`)
         .setDescription(lines.join('\n').slice(0, 3800));
       await interaction.editReply({ embeds: [embed] });
     } else if (commandName === 'ticket-reply') {
@@ -844,7 +850,7 @@ client.on('interactionCreate', async interaction => {
       const reply = interaction.options.getString('reply', true);
       const status = interaction.options.getString('status') || 'resolved';
       await apiPost('/api/admin/ticket/update', { id, status, reply, key: ADMIN_KEY });
-      await interaction.editReply(`✅ Відповідь на тікет **#${id}** надіслано (статус: \`${status}\`).`);
+      await interaction.editReply(`✅ Reply sent for ticket **#${id}** (status: \`${status}\`).`);
     } else if (commandName === 'promo-create') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
@@ -852,7 +858,7 @@ client.on('interactionCreate', async interaction => {
       const reward = interaction.options.getString('reward', true).trim();
       const limit_uses = interaction.options.getInteger('limit') || 50;
       await apiPost('/api/admin/promo/create', { code, reward, limit_uses, expires: '' });
-      await interaction.editReply(`🎁 Промокод **${code}** створено! Нагорода: **${reward}** (ліміт: ${limit_uses}).`);
+      await interaction.editReply(`🎁 Promo code **${code}** created! Reward: **${reward}** (limit: ${limit_uses}).`);
     } else if (commandName === 'event') {
       if (requireStaffKey(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
@@ -861,15 +867,15 @@ client.on('interactionCreate', async interaction => {
         const kind = interaction.options.getString('kind', true);
         const minutes = interaction.options.getInteger('minutes') || 10;
         const res = await apiPost('/api/admin/event/start', { kind, minutes });
-        await interaction.editReply(`🎉 ${res.message || 'Івент запущено!'}`);
+        await interaction.editReply(`🎉 ${res.message || 'Event started!'}`);
       } else {
         await apiPost('/api/admin/event/stop', {});
-        await interaction.editReply('⏹️ Активний івент зупинено.');
+        await interaction.editReply('⏹️ Active event stopped.');
       }
     }
   } catch (err) {
-    console.error('❌ Помилка команди:', err);
-    const msg = `⚠️ Помилка: ${err.message || 'не вдалося виконати запит до сервера'}`;
+    console.error('❌ Command error:', err);
+    const msg = `⚠️ Error: ${err.message || 'failed to reach the game server'}`;
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(msg).catch(() => {});
     } else {
