@@ -934,8 +934,8 @@ async fn main() {
             }
         }
         if ui.menu {
-            ui.scroll_target -= mouse_wheel().1 * 48.0;
-            ui.scroll += (ui.scroll_target - ui.scroll) * (dt * 14.0).min(1.0);
+            ui.scroll_target -= mouse_wheel().1 * 26.0;
+            ui.scroll += (ui.scroll_target - ui.scroll) * (dt * 8.5).min(1.0);
             if (ui.scroll_target - ui.scroll).abs() < 0.2 {
                 ui.scroll = ui.scroll_target;
             }
