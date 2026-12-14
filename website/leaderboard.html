@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leaderboard & Live Market — Pixel Village</title>
+<meta name="description" content="Real-time Pixel Village leaderboards and active in-game player market.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏆</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+:root{
+  --sheet:#0f1b16;--soft:#18271f;--ink:#e9f2ec;--mute:#9fb5a7;--leaf:#4fae5a;
+  --sun:#ffc83d;--line:rgba(233,242,236,.14);
+}
+body{
+  font:500 16px/1.65 'DM Sans',system-ui,sans-serif;
+  color:var(--ink);
+  background:radial-gradient(ellipse at 50% 0%, #1a2f26 0%, #0d1612 100%);
+  min-height:100vh;display:flex;flex-direction:column;
+}
+h1,h2,h3,.logo{font-family:'Bricolage Grotesque',sans-serif}
+a{color:var(--sun);text-decoration:none}
+a:hover{text-decoration:underline}
+
+.nav{
+  position:sticky;top:0;z-index:100;padding:0 clamp(16px,3.5vw,44px);height:68px;
+  display:flex;align-items:center;justify-content:space-between;
+  background:rgba(15,27,22,.85);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);
+}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;color:#fff;white-space:nowrap}
+.nav-links{display:flex;align-items:center;gap:clamp(4px,1vw,12px);list-style:none;padding:0;white-space:nowrap}
+.nav-links a{color:var(--mute);font-weight:600;font-size:13.5px;padding:6px clamp(8px,1vw,14px);border-radius:999px;transition:all .2s}
+.nav-links a:hover,.nav-links a.active{color:#fff;background:rgba(255,255,255,.12);text-decoration:none}
+.btn-nav-dl{
+  display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:999px;
+  background:var(--sun);color:#0f1b16;font-weight:700;font-size:13.5px;transition:all .2s;white-space:nowrap;
+}
+.btn-nav-dl:hover{background:#ffda66;transform:translateY(-1px);text-decoration:none}
+@media(max-width:860px){.nav-links{display:none}}
+
+.wrap{max-width:980px;margin:0 auto;padding:44px 20px 64px;flex:1;width:100%}
+.head{margin-bottom:20px}
+.head h1{font-size:clamp(28px,4.5vw,40px);line-height:1.12;margin-bottom:8px}
+.head p{color:var(--mute);font-size:16px}
+
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 20px}
+.btn{
+  padding:10px 18px;border-radius:12px;border:1px solid var(--line);cursor:pointer;
+  font:700 14px 'DM Sans',sans-serif;background:var(--soft);color:var(--ink);transition:all .18s;
+}
+.btn.active{background:var(--sun);color:#0f1b16;border-color:var(--sun)}
+
+.table-card{
+  background:var(--soft);border:1px solid var(--line);border-radius:18px;
+  overflow-x:auto;margin-bottom:44px;
+}
+table{width:100%;border-collapse:collapse;text-align:left}
+thead tr{background:rgba(255,255,255,.05);font-size:13.5px;color:var(--mute)}
+th,td{padding:13px 18px}
+tbody tr{border-top:1px solid rgba(255,255,255,.07)}
+tbody tr:hover{background:rgba(255,255,255,.03)}
+
+footer{text-align:center;padding:28px 20px;border-top:1px solid var(--line);color:var(--mute);font-size:13.5px}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <a href="/" class="logo"><span>🏡</span> Pixel Village</a>
+  <ul class="nav-links">
+    <li><a href="/" id="navHome">Home</a></li>
+    <li><a href="/store" id="navStore">🛒 Store</a></li>
+    <li><a href="/leaderboard" class="active" id="navLb">🏆 Leaderboard</a></li>
+    <li><a href="/wiki" id="navWiki">📖 Wiki</a></li>
+    <li><a href="/player" id="navPlayers">🏅 Profiles</a></li>
+    <li><a href="/support" id="navSupport">📩 Support</a></li>
+    <li><a href="/cabinet" id="navCabinet">👤 Cabinet</a></li>
+  </ul>
+  <a href="/#download" class="btn-nav-dl" id="navDownload">Download</a>
+</nav>
+
+<main class="wrap">
+  <div class="head">
+    <h1 id="lbTitle">🏆 Leaderboard</h1>
+    <p id="lbLead">Top builders, tycoons, and anglers of Pixel Village in real time.</p>
+  </div>
+
+  <div class="tabs">
+    <button class="btn active lb-tab" data-cat="score">🏆 Score</button>
+    <button class="btn lb-tab" data-cat="gold">🪙 Gold</button>
+    <button class="btn lb-tab" data-cat="big_fish">🐟 Fishing</button>
+    <button class="btn lb-tab" data-cat="houses">🏠 Houses</button>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:68px" id="lbColRank">#</th>
+          <th id="lbColPlayer">Player</th>
+          <th style="text-align:right" id="lbColVal">Result</th>
+        </tr>
+      </thead>
+      <tbody id="lbBody">
+        <tr><td colspan="3" style="text-align:center;color:var(--mute)">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="head">
+    <h2 id="mktTitle" style="font-size:clamp(24px,3.8vw,34px)">🏪 Live Market</h2>
+    <p id="mktLead">Active player listings and prices on the server in real time.</p>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th id="mktColItem">Item</th>
+          <th id="mktColSeller">Seller</th>
+          <th style="text-align:right" id="mktColPrice">Price</th>
+        </tr>
+      </thead>
+      <tbody id="mktBody">
+        <tr><td colspan="3" style="text-align:center;color:var(--mute)">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<footer>
+  <p id="footerText">© 2026 Pixel Village. <a href="/">Home</a> • <a href="/store">Store</a> • <a href="/wiki">Wiki</a> • <a href="/player">Profiles</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Server Status</a></p>
+</footer>
+
+<script>
+const API_URL = 'https://api.pixel-village.online';
+let lbData = null;
+let lbCat = 'score';
+let mktData = [];
+
+const itemNames = {
+  uk: ['Дерево','Камінь','Вугілля','Залізо','Смажена риба','Ягода','Хліб','Дошка','Палиця','Цегла','Золотий зливок','Діамант','Риба','Велика риба'],
+  en: ['Wood','Stone','Coal','Iron','Cooked Fish','Berry','Bread','Plank','Stick','Brick','Gold Ingot','Diamond','Fish','Big Fish'],
+  ru: ['Дерево','Камень','Уголь','Железо','Жареная рыба','Ягода','Хлеб','Доска','Палка','Кирпич','Золотой слиток','Алмаз','Рыба','Крупная рыба']
+};
+
+const i18n = {
+  uk: {
+    title: 'Таблиця лідерів та Ринок — Pixel Village',
+    nav_home: 'Головна', nav_store: '🛒 Магазин', nav_lb: '🏆 Лідери', nav_wiki: '📖 База знань', nav_players: '🏅 Профілі', nav_support: '📩 Підтримка', nav_cabinet: '👤 Кабінет', nav_download: 'Завантажити',
+    lb_title: '🏆 Таблиця лідерів', lb_lead: 'Найкращі будівельники, багатії та рибалки Pixel Village у реальному часі.',
+    rank: '#', player: 'Гравець', val: 'Результат', empty: 'Поки що немає даних',
+    score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рибалка', houses: '🏠 Будинки', kg: 'кг',
+    mkt_title: '🏪 Живий ринок', mkt_lead: 'Актуальні товари та ціни від гравців сервера у реальному часі.',
+    item: 'Товар', seller: 'Продавець', price: 'Ціна', mkt_empty: 'На ринку зараз немає активних лотів',
+    footer: '© 2026 Pixel Village. <a href="/">Головна</a> • <a href="/store">Магазин</a> • <a href="/wiki">База знань</a> • <a href="/player">Профілі</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a>'
+  },
+  en: {
+    title: 'Leaderboard & Live Market — Pixel Village',
+    nav_home: 'Home', nav_store: '🛒 Store', nav_lb: '🏆 Leaderboard', nav_wiki: '📖 Wiki', nav_players: '🏅 Profiles', nav_support: '📩 Support', nav_cabinet: '👤 Cabinet', nav_download: 'Download',
+    lb_title: '🏆 Leaderboard', lb_lead: 'Top builders, tycoons, and anglers of Pixel Village in real time.',
+    rank: '#', player: 'Player', val: 'Result', empty: 'No entries yet',
+    score: '🏆 Score', gold: '🪙 Gold', big_fish: '🐟 Fishing', houses: '🏠 Houses', kg: 'kg',
+    mkt_title: '🏪 Live Market', mkt_lead: 'Active player listings and prices on the server in real time.',
+    item: 'Item', seller: 'Seller', price: 'Price', mkt_empty: 'No active market listings right now',
+    footer: '© 2026 Pixel Village. <a href="/">Home</a> • <a href="/store">Store</a> • <a href="/wiki">Wiki</a> • <a href="/player">Profiles</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Server Status</a>'
+  },
+  ru: {
+    title: 'Таблица лидеров и Рынок — Pixel Village',
+    nav_home: 'Главная', nav_store: '🛒 Магазин', nav_lb: '🏆 Лидеры', nav_wiki: '📖 База знаний', nav_players: '🏅 Профили', nav_support: '📩 Поддержка', nav_cabinet: '👤 Кабинет', nav_download: 'Скачать',
+    lb_title: '🏆 Таблица лидеров', lb_lead: 'Лучшие строители, богачи и рыбаки Pixel Village в реальном времени.',
+    rank: '#', player: 'Игрок', val: 'Результат', empty: 'Пока нет данных',
+    score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рыбалка', houses: '🏠 Дома', kg: 'кг',
+    mkt_title: '🏪 Живой рынок', mkt_lead: 'Актуальные товары и цены от игроков сервера в реальном времени.',
+    item: 'Товар', seller: 'Продавец', price: 'Цена', mkt_empty: 'На рынке сейчас нет активных лотов',
+    footer: '© 2026 Pixel Village. <a href="/">Главная</a> • <a href="/store">Магазин</a> • <a href="/wiki">База знаний</a> • <a href="/player">Профили</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a>'
+  }
+};
+
+let currentLang = localStorage.getItem('lang') || 'en';
+function t() { return i18n[currentLang] || i18n.en; }
+
+function setLang(lang) {
+  currentLang = i18n[lang] ? lang : 'en';
+  localStorage.setItem('lang', currentLang);
+  document.documentElement.lang = currentLang;
+  const tr = t();
+  document.title = tr.title;
+  const s = (id, val, html) => {
+    const el = document.getElementById(id);
+    if (el) el[html ? 'innerHTML' : 'textContent'] = val;
+  };
+  s('navHome', tr.nav_home); s('navStore', tr.nav_store); s('navLb', tr.nav_lb);
+  s('navWiki', tr.nav_wiki); s('navPlayers', tr.nav_players); s('navSupport', tr.nav_support);
+  s('navCabinet', tr.nav_cabinet); s('navDownload', tr.nav_download);
+  s('lbTitle', tr.lb_title); s('lbLead', tr.lb_lead);
+  s('lbColRank', tr.rank); s('lbColPlayer', tr.player); s('lbColVal', tr.val);
+  s('mktTitle', tr.mkt_title); s('mktLead', tr.mkt_lead);
+  s('mktColItem', tr.item); s('mktColSeller', tr.seller); s('mktColPrice', tr.price);
+  s('footerText', tr.footer, true);
+  renderLb();
+  renderMarket();
+}
+
+function renderLb() {
+  const tr = t();
+  document.querySelectorAll('.lb-tab').forEach(b => {
+    const c = b.getAttribute('data-cat');
+    b.textContent = tr[c] || c;
+    b.className = 'btn lb-tab' + (c === lbCat ? ' active' : '');
+  });
+  const tbody = document.getElementById('lbBody');
+  if (!lbData) return;
+  const rows = lbData[lbCat] || [];
+  tbody.innerHTML = '';
+  if (!rows.length) {
+    const row = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3; td.style.textAlign = 'center'; td.style.color = 'var(--mute)';
+    td.textContent = tr.empty;
+    row.appendChild(td); tbody.appendChild(row);
+    return;
+  }
+  rows.forEach((r, i) => {
+    const row = document.createElement('tr');
+    const c1 = document.createElement('td');
+    c1.style.fontWeight = '700';
+    c1.textContent = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1);
+
+    const c2 = document.createElement('td');
+    const a = document.createElement('a');
+    a.href = `/player/${encodeURIComponent(r.username)}`;
+    a.style.fontWeight = '700';
+    a.textContent = r.username;
+    c2.appendChild(a);
+
+    const c3 = document.createElement('td');
+    c3.style.textAlign = 'right';
+    c3.style.fontWeight = '700';
+    c3.textContent = lbCat === 'big_fish' ? `${Number(r.big_fish || 0).toFixed(2)} ${tr.kg}`
+      : lbCat === 'gold' ? `🪙 ${r.gold}`
+      : lbCat === 'houses' ? `🏠 ${r.houses}`
+      : `⭐ ${r.score}`;
+
+    row.appendChild(c1); row.appendChild(c2); row.appendChild(c3);
+    tbody.appendChild(row);
+  });
+}
+
+function renderMarket() {
+  const tr = t();
+  const names = itemNames[currentLang] || itemNames.en;
+  const tbody = document.getElementById('mktBody');
+  tbody.innerHTML = '';
+  if (!mktData.length) {
+    const row = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3; td.style.textAlign = 'center'; td.style.color = 'var(--mute)';
+    td.textContent = tr.mkt_empty;
+    row.appendChild(td); tbody.appendChild(row);
+    return;
+  }
+  mktData.forEach(o => {
+    const row = document.createElement('tr');
+    const c1 = document.createElement('td');
+    c1.style.fontWeight = '700';
+    c1.textContent = `${names[o.item] || ('#' + o.item)} ×${o.qty}`;
+
+    const c2 = document.createElement('td');
+    const a = document.createElement('a');
+    a.href = `/player/${encodeURIComponent(o.seller_name)}`;
+    a.textContent = o.seller_name;
+    c2.appendChild(a);
+
+    const c3 = document.createElement('td');
+    c3.style.textAlign = 'right';
+    c3.style.fontWeight = '700';
+    c3.style.color = 'var(--sun)';
+    c3.textContent = `🪙 ${o.price}`;
+
+    row.appendChild(c1); row.appendChild(c2); row.appendChild(c3);
+    tbody.appendChild(row);
+  });
+}
+
+document.querySelectorAll('.lb-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    lbCat = btn.getAttribute('data-cat');
+    renderLb();
+  });
+});
+
+async function loadAll() {
+  try {
+    const [lbRes, mkRes] = await Promise.all([
+      fetch(API_URL + '/api/leaderboard'),
+      fetch(API_URL + '/api/market')
+    ]);
+    const lb = await lbRes.json();
+    if (lb && lb.success) { lbData = lb; renderLb(); }
+    const mk = await mkRes.json();
+    if (mk && mk.success) { mktData = mk.offers || []; renderMarket(); }
+  } catch {}
+}
+
+setLang(currentLang);
+loadAll();
+</script>
+<script src="/lang-picker.js"></script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "7ef1b243593d4d15a1ad7306cf736380"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

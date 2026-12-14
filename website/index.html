@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -753,9 +753,10 @@ html, body {
 <li><a href="#home">Головна</a></li>
 <li><a href="#about">Про гру</a></li>
 <li><a href="#features">Особливості</a></li>
-<li><a href="#leaderboard">🏆 Лідери</a></li>
-<li><a href="#store">🛒 Магазин</a></li>
+<li><a href="/leaderboard">🏆 Лідери</a></li>
+<li><a href="/store">🛒 Магазин</a></li>
 <li><a href="/wiki">📖 База знань</a></li>
+<li><a href="/support">📩 Підтримка</a></li>
 <li><a href="/updates">📰 Оновлення</a></li>
 </ul>
 <div class="nav-right">
@@ -818,9 +819,12 @@ html, body {
     <div class="eco-stat"><b id="statMarket">—</b><span id="statMarketLbl">Лотів на ринку</span></div>
   </div>
   <div class="eco-actions">
-    <a class="btn p" id="ecoBtnTg" href="https://t.me/pixel_village_support_bot" target="_blank" rel="noopener">🤖 Telegram Бот</a>
+    <a class="btn p" id="ecoBtnStore" href="/store">🛒 Магазин та Промокоди</a>
+    <a class="btn g" id="ecoBtnLb" href="/leaderboard">🏆 Лідери та Ринок</a>
     <a class="btn g" id="ecoBtnWiki" href="/wiki">📖 База знань (Wiki)</a>
     <a class="btn g" id="ecoBtnProfiles" href="/player">🏅 Профілі гравців</a>
+    <a class="btn g" id="ecoBtnSupport" href="/support">📩 Підтримка</a>
+    <a class="btn g" id="ecoBtnTg" href="https://t.me/pixel_village_support_bot" target="_blank" rel="noopener">🤖 Telegram Бот</a>
     <a class="btn g" id="ecoBtnStatus" href="https://status.pixel-village.online" target="_blank" rel="noopener">🟢 Статус сервера</a>
     <a class="btn g" id="ecoBtnCab" href="/cabinet">👤 Особистий кабінет</a>
   </div>
@@ -838,141 +842,6 @@ html, body {
 <canvas id="big"></canvas></div>
 </div></section>
 
-
-<section class="sheet" id="store"><div class="in">
-  <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">
-    <span style="font-size:36px">🛒</span>
-    <div>
-      <h2 style="font-size:clamp(28px,4vw,44px)" id="storeTitle">Магазин Pixel Village</h2>
-      <p class="lead" id="storeLead">Підтримай сервер та отримай золото прямо на свій ігровий акаунт через Tebex.</p>
-    </div>
-  </div>
-  <div class="store-box">
-    <div class="form-group" style="max-width:340px">
-      <label id="storeLabelNick">Ваш нікнейм у грі</label>
-      <input type="text" id="storeNick" placeholder="Наприклад: Player1" maxlength="16">
-    </div>
-    <div id="storeGrid" class="store-grid"></div>
-    <div id="storeMsg" class="feedback-msg"></div>
-  </div>
-</div></section>
-
-<div class="win"><p id="promoWinText">Використовуй промокоди та розвивай своє поселення швидше.</p></div>
-<section class="sheet" id="promo"><div class="in">
-  <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">
-    <span style="font-size:36px">🎁</span>
-    <div>
-      <h2 style="font-size:clamp(28px,4vw,44px)" id="promoTitle">Активація промокоду</h2>
-      <p class="lead" id="promoLead">Введіть ваш нікнейм у грі та промокод, щоб отримати ресурси чи золото прямо на сервері!</p>
-    </div>
-  </div>
-  <div class="promo-box">
-    <div class="form-grid">
-      <div class="form-group">
-        <label id="promoLabelNick">Ваш нікнейм у грі</label>
-        <input type="text" id="promoNick" placeholder="Наприклад: Player1" maxlength="16">
-      </div>
-      <div class="form-group">
-        <label id="promoLabelCode">Секретний промокод</label>
-        <input type="text" id="promoCode" placeholder="START2026" maxlength="32">
-      </div>
-      <div class="form-group" style="display:flex;align-items:flex-end">
-        <button class="btn p" id="btnRedeem" style="width:100%;height:52px;justify-content:center">Активувати</button>
-      </div>
-    </div>
-    <div id="promoMsg" class="feedback-msg"></div>
-  </div>
-</div></section>
-
-<section class="sheet" id="support"><div class="in">
-  <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">
-    <span style="font-size:36px">📩</span>
-    <div>
-      <h2 style="font-size:clamp(28px,4vw,44px)" id="supportTitle">Підтримка та Баг-репорти</h2>
-      <p class="lead" id="supportLead">Знайшли баг або маєте пропозицію для гри? Напишіть нам — розробники отримають ваше повідомлення.</p>
-    </div>
-  </div>
-  <div class="support-box">
-    <div class="form-grid-2">
-      <div class="form-group">
-        <label id="supportLabelNick">Ваш нікнейм</label>
-        <input type="text" id="tNick" placeholder="Player1" maxlength="16">
-      </div>
-      <div class="form-group">
-        <label id="supportLabelType">Тип звернення</label>
-        <select id="tType">
-          <option value="bug">🐛 Помилка / Баг</option>
-          <option value="idea">💡 Пропозиція для гри</option>
-          <option value="question">❓ Запитання / Допомога</option>
-          <option value="report">⚠️ Скарга на гравця</option>
-        </select>
-      </div>
-    </div>
-    <div class="form-group" style="margin-top:14px">
-      <label id="supportLabelSubj">Тема повідомлення</label>
-      <input type="text" id="tSubj" placeholder="Коротко про проблему чи ідею" maxlength="100">
-    </div>
-    <div class="form-group" style="margin-top:14px">
-      <label id="supportLabelMsg">Детальний опис</label>
-      <textarea id="tMsg" rows="4" placeholder="Опишіть ситуацію максимально детально..."></textarea>
-    </div>
-    <div style="margin-top:16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-      <button class="btn p" id="btnSubmitTicket" style="height:52px">Надіслати тікет</button>
-      <div id="ticketMsg" class="feedback-msg" style="margin-top:0"></div>
-    </div>
-  </div>
-</div></section>
-
-<section class="sheet" id="leaderboard"><div class="in">
-<h2 id="lbTitle">🏆 Таблиця лідерів</h2>
-<p class="lead" id="lbLead">Найкращі будівельники, багатії та рибалки Pixel Village у реальному часі.</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 18px">
-  <button class="btn p lb-tab" data-cat="score" onclick="showLbCat('score')">🏆 Очки</button>
-  <button class="btn g lb-tab" data-cat="gold" onclick="showLbCat('gold')">🪙 Золото</button>
-  <button class="btn g lb-tab" data-cat="big_fish" onclick="showLbCat('big_fish')">🐟 Рибалка</button>
-  <button class="btn g lb-tab" data-cat="houses" onclick="showLbCat('houses')">🏠 Будинки</button>
-</div>
-<div id="lbWrap" class="table-scroll" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px">
-  <table style="width:100%;border-collapse:collapse;text-align:left">
-    <thead>
-      <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
-        <th style="padding:12px 16px;width:64px" id="lbColRank">#</th>
-        <th style="padding:12px 16px" id="lbColPlayer">Гравець</th>
-        <th style="padding:12px 16px;text-align:right" id="lbColVal">Результат</th>
-      </tr>
-    </thead>
-    <tbody id="lbBody">
-      <tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">Завантаження...</td></tr>
-    </tbody>
-  </table>
-</div>
-</div></section>
-
-<section class="sheet" id="market"><div class="in">
-<h2 id="mktTitle">🏪 Живий ринок</h2>
-<p class="lead" id="mktLead">Актуальні товари та ціни від гравців сервера у реальному часі.</p>
-<div class="table-scroll" style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.12);border-radius:14px;margin-top:20px">
-  <table style="width:100%;border-collapse:collapse;text-align:left">
-    <thead>
-      <tr style="background:rgba(255,255,255,.06);font-size:.9rem;opacity:.85">
-        <th style="padding:12px 16px" id="mktColItem">Товар</th>
-        <th style="padding:12px 16px" id="mktColSeller">Продавець</th>
-        <th style="padding:12px 16px;text-align:right" id="mktColPrice">Ціна</th>
-      </tr>
-    </thead>
-    <tbody id="mktBody">
-      <tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">Завантаження...</td></tr>
-    </tbody>
-  </table>
-</div>
-</div></section>
-
-<div id="playerModal" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:9999;align-items:center;justify-content:center;padding:16px">
-  <div style="background:#0f172a;border:1px solid rgba(255,255,255,.16);border-radius:16px;max-width:420px;width:100%;padding:24px;color:#f8fafc;position:relative">
-    <button onclick="document.getElementById('playerModal').style.display='none'" style="position:absolute;top:12px;right:14px;background:none;border:none;color:#94a3b8;font-size:20px;cursor:pointer">✕</button>
-    <div id="playerModalBody">Завантаження...</div>
-  </div>
-</div>
 
 <section class="sheet" id="download"><div class="in">
 <h2>Завантажити гру</h2>
@@ -2585,67 +2454,14 @@ function renderStorePackages() {
   }
 }
 
-async function loadStorePackages() {
-  try {
-    const res = await fetch(API_URL + '/api/store/packages');
-    const data = await res.json();
-    storeConfigured = !!data.configured;
-    storePackages = Array.isArray(data.packages) ? data.packages : [];
-    renderStorePackages();
-  } catch (e) {
-    renderStorePackages();
-  }
-}
-
-async function startStoreCheckout(packageId, btn) {
-  const nickInput = document.getElementById('storeNick');
-  const msgBox = document.getElementById('storeMsg');
-  const nick = nickInput ? nickInput.value.trim() : '';
-  if (!nick) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Будь ласка, введіть ваш ігровий нікнейм!';
-    if (nickInput) nickInput.focus();
-    return;
-  }
-  btn.disabled = true;
-  msgBox.className = 'feedback-msg';
-  msgBox.textContent = 'Створюємо замовлення в Tebex...';
-  try {
-    const res = await fetch(API_URL + '/api/store/checkout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: nick, package_id: packageId })
-    });
-    const d = await res.json();
-    if (d.success && d.checkout_url) {
-      window.location.href = d.checkout_url;
-    } else {
-      msgBox.className = 'feedback-msg error';
-      msgBox.textContent = d.message || 'Не вдалося відкрити оплату Tebex.';
-    }
-  } catch (err) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Помилка підключення до сервера.';
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-(function checkStoreReturnStatus() {
-  const params = new URLSearchParams(window.location.search);
-  const st = params.get('store');
-  const msgBox = document.getElementById('storeMsg');
-  if (!msgBox || !st) return;
-  if (st === 'success') {
-    msgBox.className = 'feedback-msg success';
-    msgBox.textContent = 'Дякуємо за покупку! Золото буде зараховано на ваш акаунт протягом кількох секунд.';
-  } else if (st === 'cancel') {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Оплату скасовано.';
-  }
+(function redirectLegacyHashes() {
+  const h = (window.location.hash || '').toLowerCase();
+  const st = new URLSearchParams(window.location.search).get('store');
+  if (st) { window.location.replace('/store?store=' + encodeURIComponent(st)); return; }
+  if (h === '#store' || h === '#promo') { window.location.replace('/store'); return; }
+  if (h === '#leaderboard' || h === '#market') { window.location.replace('/leaderboard'); return; }
+  if (h === '#support') { window.location.replace('/support'); return; }
 })();
-
-loadStorePackages();
 
 (async function loadPublicStats() {
   try {
@@ -2657,242 +2473,6 @@ loadStorePackages();
     if (document.getElementById('statMarket')) document.getElementById('statMarket').textContent = String(s.market_offers ?? 0);
   } catch {}
 })();
-
-// Promo Code Redemption
-document.getElementById('btnRedeem').onclick = async function() {
-  const nick = document.getElementById('promoNick').value.trim();
-  const code = document.getElementById('promoCode').value.trim();
-  const msgBox = document.getElementById('promoMsg');
-  const btn = document.getElementById('btnRedeem');
-  if (!nick || !code) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Будь ласка, вкажіть нікнейм та промокод!';
-    return;
-  }
-  btn.disabled = true;
-  try {
-    const res = await fetch(API_URL + '/api/promo/redeem', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ player: nick, code: code })
-    });
-    const d = await res.json();
-    if (d.success) {
-      msgBox.className = 'feedback-msg success';
-      msgBox.textContent = '🎉 Промокод активовано! Нагорода: ' + (d.reward || 'бонус отримано');
-      toastFloat('Промокод успішно активовано!');
-    } else {
-      msgBox.className = 'feedback-msg error';
-      msgBox.textContent = d.message || 'Невірний промокод або ліміт вичерпано.';
-    }
-  } catch (err) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Помилка підключення до сервера.';
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-// Support Ticket Submission
-document.getElementById('btnSubmitTicket').onclick = async function() {
-  const nick = document.getElementById('tNick').value.trim();
-  const type = document.getElementById('tType').value;
-  const subj = document.getElementById('tSubj').value.trim();
-  const msg = document.getElementById('tMsg').value.trim();
-  const msgBox = document.getElementById('ticketMsg');
-  const btn = document.getElementById('btnSubmitTicket');
-  if (!nick || !msg) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Вкажіть нікнейм та текст звернення!';
-    return;
-  }
-  btn.disabled = true;
-  try {
-    const res = await fetch(API_URL + '/api/ticket/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ player: nick, ticket_type: type, subject: subj, message: msg })
-    });
-    const d = await res.json();
-    if (d.success || d.status === 'created') {
-      msgBox.className = 'feedback-msg success';
-      msgBox.textContent = '✅ Тікет успішно надіслано! Дякуємо за допомогу в покращенні гри.';
-      toastFloat('Тікет надіслано адміністратору!');
-      document.getElementById('tSubj').value = '';
-      document.getElementById('tMsg').value = '';
-    } else {
-      msgBox.className = 'feedback-msg error';
-      msgBox.textContent = d.message || 'Не вдалося надіслати тікет.';
-    }
-  } catch(err) {
-    msgBox.className = 'feedback-msg error';
-    msgBox.textContent = 'Помилка надсилання тікета.';
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-// Public Leaderboard
-let lbData = null;
-let lbCat = 'score';
-const lbLabels = {
-  uk: { h2: '🏆 Таблиця лідерів', lead: 'Найкращі будівельники, багатії та рибалки Pixel Village у реальному часі.', rank: '#', player: 'Гравець', val: 'Результат', empty: 'Поки що немає даних', score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рибалка', houses: '🏠 Будинки', kg: 'кг' },
-  en: { h2: '🏆 Leaderboard', lead: 'Top builders, tycoons and anglers of Pixel Village in real time.', rank: '#', player: 'Player', val: 'Result', empty: 'No entries yet', score: '🏆 Score', gold: '🪙 Gold', big_fish: '🐟 Fishing', houses: '🏠 Houses', kg: 'kg' },
-  pl: { h2: '🏆 Ranking', lead: 'Najlepsi budowniczowie, bogacze i wędkarze Pixel Village w czasie rzeczywistym.', rank: '#', player: 'Gracz', val: 'Wynik', empty: 'Brak wyników', score: '🏆 Punkty', gold: '🪙 Złoto', big_fish: '🐟 Wędkarstwo', houses: '🏠 Domy', kg: 'kg' },
-  de: { h2: '🏆 Rangliste', lead: 'Beste Baumeister, Händler und Angler in Pixel Village in Echtzeit.', rank: '#', player: 'Spieler', val: 'Ergebnis', empty: 'Noch keine Einträge', score: '🏆 Punkte', gold: '🪙 Gold', big_fish: '🐟 Angeln', houses: '🏠 Häuser', kg: 'kg' },
-  es: { h2: '🏆 Clasificación', lead: 'Mejores constructores, magnates y pescadores en tiempo real.', rank: '#', player: 'Jugador', val: 'Resultado', empty: 'Sin datos aún', score: '🏆 Puntos', gold: '🪙 Oro', big_fish: '🐟 Pesca', houses: '🏠 Casas', kg: 'kg' },
-  fr: { h2: '🏆 Classement', lead: 'Meilleurs bâtisseurs, marchands et pêcheurs en temps réel.', rank: '#', player: 'Joueur', val: 'Résultat', empty: 'Aucune donnée', score: '🏆 Score', gold: '🪙 Or', big_fish: '🐟 Pêche', houses: '🏠 Maisons', kg: 'kg' },
-  pt: { h2: '🏆 Ranking', lead: 'Melhores construtores, magnatas e pescadores em tempo real.', rank: '#', player: 'Jogador', val: 'Resultado', empty: 'Sem registros ainda', score: '🏆 Pontos', gold: '🪙 Ouro', big_fish: '🐟 Pesca', houses: '🏠 Casas', kg: 'kg' },
-  it: { h2: '🏆 Classifica', lead: 'Migliori costruttori, magnati e pescatori in tempo reale.', rank: '#', player: 'Giocatore', val: 'Risultato', empty: 'Nessun dato', score: '🏆 Punti', gold: '🪙 Oro', big_fish: '🐟 Pesca', houses: '🏠 Case', kg: 'kg' },
-  tr: { h2: '🏆 Sıralama', lead: 'Gerçek zamanlı en iyi inşaatçılar, zenginler ve balıkçılar.', rank: '#', player: 'Oyuncu', val: 'Sonuç', empty: 'Henüz veri yok', score: '🏆 Puan', gold: '🪙 Altın', big_fish: '🐟 Balıkçılık', houses: '🏠 Evler', kg: 'kg' },
-  nl: { h2: '🏆 Ranglijst', lead: 'Beste bouwers, handelaren en vissers in realtime.', rank: '#', player: 'Speler', val: 'Resultaat', empty: 'Nog geen gegevens', score: '🏆 Score', gold: '🪙 Goud', big_fish: '🐟 Vissen', houses: '🏠 Huizen', kg: 'kg' },
-  cs: { h2: '🏆 Žebříček', lead: 'Nejlepší stavitelé, boháči a rybáři v reálném čase.', rank: '#', player: 'Hráč', val: 'Výsledek', empty: 'Zatím bez dat', score: '🏆 Skóre', gold: '🪙 Zlato', big_fish: '🐟 Rybaření', houses: '🏠 Domy', kg: 'kg' },
-  ru: { h2: '🏆 Таблица лидеров', lead: 'Лучшие строители, богачи и рыбаки Pixel Village в реальном времени.', rank: '#', player: 'Игрок', val: 'Результат', empty: 'Пока нет данных', score: '🏆 Очки', gold: '🪙 Золото', big_fish: '🐟 Рыбалка', houses: '🏠 Дома', kg: 'кг' }
-};
-function escLb(s) {
-  return String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
-}
-function renderLb() {
-  const lang = localStorage.getItem('lang') || 'en';
-  const l = lbLabels[lang] || lbLabels.en;
-  if ($('#lbTitle')) $('#lbTitle').textContent = l.h2;
-  if ($('#lbLead')) $('#lbLead').textContent = l.lead;
-  if ($('#lbColRank')) $('#lbColRank').textContent = l.rank;
-  if ($('#lbColPlayer')) $('#lbColPlayer').textContent = l.player;
-  if ($('#lbColVal')) $('#lbColVal').textContent = l.val;
-  $$('.lb-tab').forEach(b => {
-    const c = b.getAttribute('data-cat');
-    b.textContent = l[c] || c;
-    b.className = 'btn lb-tab ' + (c === lbCat ? 'p' : 'g');
-  });
-  const tbody = $('#lbBody');
-  if (!tbody) return;
-  if (!lbData) {
-    const ldTxt = lang === 'en' ? 'Loading...' : lang === 'ru' ? 'Загрузка...' : 'Завантаження...';
-    tbody.innerHTML = `<tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">${ldTxt}</td></tr>`;
-    return;
-  }
-  const rows = lbData[lbCat] || [];
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">${escLb(l.empty)}</td></tr>`;
-    return;
-  }
-  const roleColors = { owner:'#fbbf24', dev:'#c084fc', admin:'#f87171', moderator:'#60a5fa' };
-  const roleTags = { owner:'[OWNER]', dev:'[DEV]', admin:'[ADMIN]', moderator:'[MOD]' };
-  tbody.innerHTML = rows.map((r, i) => {
-    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
-    const rt = roleTags[r.role] ? `<span style="color:${roleColors[r.role]};font-weight:700;margin-right:6px">${roleTags[r.role]}</span>` : '';
-    const val = lbCat === 'big_fish' ? `${Number(r.big_fish || 0).toFixed(2)} ${l.kg}`
-      : lbCat === 'gold' ? `🪙 ${r.gold}`
-      : lbCat === 'houses' ? `🏠 ${r.houses}`
-      : `⭐ ${r.score}`;
-    return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
-      <td style="padding:11px 16px;font-weight:700">${medal}</td>
-      <td style="padding:11px 16px">${rt}<a href="javascript:void(0)" data-player="${escLb(r.username)}" onclick="openPlayerProfile(this.dataset.player)" style="color:#38bdf8;text-decoration:none;font-weight:600">${escLb(r.username)}</a></td>
-      <td style="padding:11px 16px;text-align:right;font-weight:700">${val}</td>
-    </tr>`;
-  }).join('');
-}
-function showLbCat(cat) { lbCat = cat; renderLb(); }
-async function loadLeaderboard() {
-  try {
-    const res = await fetch(API_URL + '/api/leaderboard');
-    const d = await res.json();
-    if (d && d.success) { lbData = d; renderLb(); }
-  } catch (_) {}
-}
-loadLeaderboard();
-
-const mktItemNames = {
-  uk: ['Дерево','Камінь','Вугілля','Залізо','Смажена риба','Ягода','Хліб','Дошка','Палиця','Цегла','Золотий зливок','Діамант','Риба','Велика риба'],
-  en: ['Wood','Stone','Coal','Iron','Cooked Fish','Berry','Bread','Plank','Stick','Brick','Gold Ingot','Diamond','Fish','Big Fish'],
-  ru: ['Дерево','Камень','Уголь','Железо','Жареная рыба','Ягода','Хлеб','Доска','Палка','Кирпич','Золотой слиток','Алмаз','Рыба','Крупная рыба']
-};
-const mktLabels = {
-  uk: { h2:'🏪 Живий ринок', lead:'Актуальні товари та ціни від гравців сервера у реальному часі.', item:'Товар', seller:'Продавець', price:'Ціна', empty:'На ринку зараз немає активних лотів' },
-  en: { h2:'🏪 Live Market', lead:'Active player listings and prices on the server in real time.', item:'Item', seller:'Seller', price:'Price', empty:'No active market listings right now' },
-  pl: { h2:'🏪 Rynek na żywo', lead:'Aktualne oferty i ceny od graczy na serwerze w czasie rzeczywistym.', item:'Przedmiot', seller:'Sprzedawca', price:'Cena', empty:'Brak aktywnych ofert na rynku' },
-  de: { h2:'🏪 Live-Markt', lead:'Aktuelle Angebote und Preise von Spielern in Echtzeit.', item:'Gegenstand', seller:'Verkäufer', price:'Preis', empty:'Derzeit keine aktiven Angebote' },
-  es: { h2:'🏪 Mercado en vivo', lead:'Ofertas y precios de jugadores en tiempo real.', item:'Objeto', seller:'Vendedor', price:'Precio', empty:'No hay ofertas activas ahora' },
-  fr: { h2:'🏪 Marché en direct', lead:'Offres et prix des joueurs en temps réel.', item:'Objet', seller:'Vendeur', price:'Prix', empty:'Aucune offre active pour le moment' },
-  pt: { h2:'🏪 Mercado ao vivo', lead:'Ofertas e preços de jogadores em tempo real.', item:'Item', seller:'Vendedor', price:'Preço', empty:'Nenhuma oferta ativa no momento' },
-  it: { h2:'🏪 Mercato live', lead:'Offerte e prezzi dei giocatori in tempo reale.', item:'Oggetto', seller:'Venditore', price:'Prezzo', empty:'Nessuna offerta attiva al momento' },
-  tr: { h2:'🏪 Canlı Pazar', lead:'Oyuncuların gerçek zamanlı ilanları ve fiyatları.', item:'Eşya', seller:'Satıcı', price:'Fiyat', empty:'Şu anda aktif ilan yok' },
-  nl: { h2:'🏪 Live Markt', lead:'Actuele aanbiedingen en prijzen van spelers in realtime.', item:'Voorwerp', seller:'Verkoper', price:'Prijs', empty:'Momenteel geen actieve aanbiedingen' },
-  cs: { h2:'🏪 Živý trh', lead:'Aktuální nabídky a ceny hráčů v reálném čase.', item:'Předmět', seller:'Prodejce', price:'Cena', empty:'Momentálně žádné aktivní nabídky' },
-  ru: { h2:'🏪 Живой рынок', lead:'Актуальные товары и цены от игроков сервера в реальном времени.', item:'Товар', seller:'Продавец', price:'Цена', empty:'На рынке сейчас нет активных лотов' }
-};
-let mktData = [];
-function renderMarket() {
-  const lang = localStorage.getItem('lang') || 'en';
-  const l = mktLabels[lang] || mktLabels.en;
-  const names = mktItemNames[lang] || mktItemNames.en;
-  if ($('#mktTitle')) $('#mktTitle').textContent = l.h2;
-  if ($('#mktLead')) $('#mktLead').textContent = l.lead;
-  if ($('#mktColItem')) $('#mktColItem').textContent = l.item;
-  if ($('#mktColSeller')) $('#mktColSeller').textContent = l.seller;
-  if ($('#mktColPrice')) $('#mktColPrice').textContent = l.price;
-  const tbody = $('#mktBody');
-  if (!tbody) return;
-  if (!mktData.length) {
-    tbody.innerHTML = `<tr><td colspan="3" style="padding:18px;text-align:center;opacity:.7">${escLb(l.empty)}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = mktData.map(o => {
-    const nm = names[o.item] || ('#' + o.item);
-    return `<tr style="border-top:1px solid rgba(255,255,255,.07)">
-      <td style="padding:11px 16px"><strong>${escLb(nm)}</strong> ×${o.qty}</td>
-      <td style="padding:11px 16px"><a href="javascript:void(0)" data-player="${escLb(o.seller_name)}" onclick="openPlayerProfile(this.dataset.player)" style="color:#38bdf8;text-decoration:none">${escLb(o.seller_name)}</a></td>
-      <td style="padding:11px 16px;text-align:right;font-weight:700;color:#fbbf24">🪙 ${o.price}</td>
-    </tr>`;
-  }).join('');
-}
-async function loadMarket() {
-  try {
-    const res = await fetch(API_URL + '/api/market');
-    const d = await res.json();
-    if (d && d.success) { mktData = d.offers || []; renderMarket(); }
-  } catch (_) {}
-}
-loadMarket();
-
-async function openPlayerProfile(username) {
-  const modal = $('#playerModal');
-  const body = $('#playerModalBody');
-  if (!modal || !body) return;
-  modal.style.display = 'flex';
-  body.innerHTML = '<div style="padding:16px;text-align:center">...</div>';
-  try {
-    const res = await fetch(API_URL + '/api/player/' + encodeURIComponent(username));
-    const d = await res.json();
-    if (!d.success || !d.player) {
-      body.innerHTML = '<p>Гравця не знайдено</p>';
-      return;
-    }
-    const p = d.player;
-    const lang = localStorage.getItem('lang') || 'en';
-    const pl = {
-      uk: { on:'● Онлайн', off:'○ Офлайн', role:'Роль', score:'⭐ Очки', gold:'🪙 Золото', fish:'🐟 Рекорд риби', houses:'🏠 Будинки', kg:'кг', linked:'підключено' },
-      en: { on:'● Online', off:'○ Offline', role:'Role', score:'⭐ Score', gold:'🪙 Gold', fish:'🐟 Best Fish', houses:'🏠 Houses', kg:'kg', linked:'linked' },
-      ru: { on:'● Онлайн', off:'○ Офлайн', role:'Роль', score:'⭐ Очки', gold:'🪙 Золото', fish:'🐟 Рекорд рыбы', houses:'🏠 Дома', kg:'кг', linked:'привязан' },
-    }[lang] || { on:'● Online', off:'○ Offline', role:'Role', score:'⭐ Score', gold:'🪙 Gold', fish:'🐟 Best Fish', houses:'🏠 Houses', kg:'kg', linked:'linked' };
-    const badge = d.online ? `<span style="color:#4ade80;font-size:13px">${pl.on}</span>` : `<span style="color:#94a3b8;font-size:13px">${pl.off}</span>`;
-    const dc = p.discord_linked ? `<div style="margin-top:8px;color:#a5b4fc;font-size:13px">💬 Discord: ${escLb(p.discord_username || pl.linked)}</div>` : '';
-    body.innerHTML = `
-      <h3 style="margin:0 0 6px;font-size:22px">${escLb(p.username)} ${badge}</h3>
-      <div style="opacity:.7;font-size:13px;margin-bottom:14px">${pl.role}: <b>${escLb(p.role)}</b></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">${pl.score}<br><b>${p.score}</b></div>
-        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">${pl.gold}<br><b>${p.gold}</b></div>
-        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">${pl.fish}<br><b>${Number(p.big_fish||0).toFixed(2)} ${pl.kg}</b></div>
-        <div style="background:rgba(255,255,255,.06);padding:10px;border-radius:10px">${pl.houses}<br><b>${p.houses}</b></div>
-      </div>
-      ${dc}
-    `;
-  } catch (_) {
-    body.innerHTML = '<p>Помилка завантаження профілю</p>';
-  }
-}
 
 setLang(defaultLang);
 resize();requestAnimationFrame(loop);
