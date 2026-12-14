@@ -2104,13 +2104,12 @@ function setLang(lang) {
   if (navA('#home')) navA('#home').textContent = t.nav_home;
   if (navA('#about')) navA('#about').textContent = t.nav_about;
   if (navA('#features')) navA('#features').textContent = t.nav_features;
-  if (navA('#leaderboard')) navA('#leaderboard').textContent = t.nav_leaderboard || '🏆 Лідери';
-  if (navA('#store')) navA('#store').textContent = lang === 'en' ? '🛒 Store' : '🛒 Магазин';
+  if (navA('/leaderboard')) navA('/leaderboard').textContent = t.nav_leaderboard || (lang === 'en' ? '🏆 Leaderboard' : lang === 'ru' ? '🏆 Лидеры' : '🏆 Лідери');
+  if (navA('/store')) navA('/store').textContent = lang === 'en' ? '🛒 Store' : (lang === 'ru' ? '🛒 Магазин' : '🛒 Магазин');
   if (navA('/wiki')) navA('/wiki').textContent = t.nav_wiki;
   if (navA('/updates')) navA('/updates').textContent = t.nav_updates;
   if ($('.btn-nav-acc')) $('.btn-nav-acc').textContent = t.nav_cabinet;
-  if (navA('#promo')) navA('#promo').textContent = t.nav_promo || '🎁 Промокоди';
-  if (navA('#support')) navA('#support').textContent = t.nav_support || '📩 Підтримка';
+  if (navA('/support')) navA('/support').textContent = t.nav_support || (lang === 'en' ? '📩 Support' : lang === 'ru' ? '📩 Поддержка' : '📩 Підтримка');
   if (navA('#download')) navA('#download').textContent = t.nav_download;
 
   // Win секції
@@ -2229,6 +2228,11 @@ function setLang(lang) {
       ecoCards[idx].querySelector('p').textContent = c[1];
     }
   });
+  if ($('#ecoBtnStore')) $('#ecoBtnStore').textContent = lang === 'en' ? '🛒 Store & Promo' : (lang === 'ru' ? '🛒 Магазин и Промокоды' : '🛒 Магазин та Промокоди');
+  if ($('#ecoBtnLb')) $('#ecoBtnLb').textContent = lang === 'en' ? '🏆 Leaderboard & Market' : (lang === 'ru' ? '🏆 Лидеры и Рынок' : '🏆 Лідери та Ринок');
+  if ($('#ecoBtnProfiles')) $('#ecoBtnProfiles').textContent = lang === 'en' ? '🏅 Player Profiles' : (lang === 'ru' ? '🏅 Профили игроков' : '🏅 Профілі гравців');
+  if ($('#ecoBtnSupport')) $('#ecoBtnSupport').textContent = lang === 'en' ? '📩 Support' : (lang === 'ru' ? '📩 Поддержка' : '📩 Підтримка');
+  if ($('#ecoBtnStatus')) $('#ecoBtnStatus').textContent = lang === 'en' ? '🟢 Server Status' : (lang === 'ru' ? '🟢 Статус сервера' : '🟢 Статус сервера');
   if ($('#ecoBtnTg')) $('#ecoBtnTg').textContent = ed.tg;
   if ($('#ecoBtnWiki')) $('#ecoBtnWiki').textContent = ed.wiki;
   if ($('#ecoBtnCab')) $('#ecoBtnCab').textContent = ed.cab;
