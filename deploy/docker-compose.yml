@@ -95,6 +95,20 @@ services:
         max-size: "5m"
         max-file: "3"
 
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: pixel-village-uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - uptime-kuma-data:/app/data
+    networks:
+      - pixel-village-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"
+
 volumes:
   game-data:
     driver: local
@@ -105,6 +119,8 @@ volumes:
   caddy-data:
     driver: local
   caddy-config:
+    driver: local
+  uptime-kuma-data:
     driver: local
 
 networks:

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Player Profile — Pixel Village</title>
+<meta name="description" content="Public player profiles, stats, fishing records, and top players of Pixel Village.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏅</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+:root{
+  --sheet:#0f1b16;--soft:#18271f;--ink:#e9f2ec;--mute:#9fb5a7;--leaf:#4fae5a;
+  --river:#38a3e0;--sun:#ffc83d;--line:rgba(233,242,236,.14);--danger:#ef4444;
+}
+body{
+  font:500 16px/1.65 'DM Sans',system-ui,sans-serif;
+  color:var(--ink);
+  background:radial-gradient(ellipse at 50% 0%, #1a2f26 0%, #0d1612 100%);
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+}
+h1,h2,h3,.logo{font-family:'Bricolage Grotesque',sans-serif}
+a{color:var(--sun);text-decoration:none}
+a:hover{text-decoration:underline}
+
+.nav{
+  position:sticky;top:0;z-index:100;
+  padding:0 clamp(16px,3.5vw,44px);height:68px;
+  display:flex;align-items:center;justify-content:space-between;
+  background:rgba(15,27,22,.85);backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--line);
+}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;color:#fff;white-space:nowrap}
+.nav-links{display:flex;align-items:center;gap:clamp(4px,1vw,12px);list-style:none;padding:0;white-space:nowrap}
+.nav-links a{color:var(--mute);font-weight:600;font-size:13.5px;padding:6px clamp(8px,1vw,14px);border-radius:999px;transition:all .2s}
+.nav-links a:hover,.nav-links a.active{color:#fff;background:rgba(255,255,255,.12);text-decoration:none}
+.btn-nav-dl{
+  display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:999px;
+  background:var(--sun);color:#0f1b16;font-weight:700;font-size:13.5px;transition:all .2s;white-space:nowrap;
+}
+.btn-nav-dl:hover{background:#ffda66;transform:translateY(-1px);text-decoration:none}
+.nav-right{display:flex;align-items:center;gap:10px}
+@media(max-width:760px){.nav-links{display:none}}
+
+.wrap{max-width:960px;margin:0 auto;padding:44px 20px 64px;flex:1;width:100%}
+.hero-head{text-align:center;margin-bottom:28px}
+.hero-head h1{font-size:clamp(28px,4.5vw,42px);line-height:1.12;margin-bottom:8px}
+.hero-head p{color:var(--mute);font-size:16px}
+
+.search-box{
+  display:flex;gap:10px;max-width:540px;margin:0 auto 28px;
+}
+.search-box input{
+  flex:1;min-width:0;padding:13px 16px;border-radius:12px;
+  background:var(--soft);border:1px solid var(--line);color:#fff;
+  font:500 15px 'DM Sans',sans-serif;outline:none;
+}
+.search-box input:focus{border-color:var(--sun)}
+.btn{
+  padding:12px 20px;border-radius:12px;border:none;cursor:pointer;
+  font:700 14.5px 'DM Sans',sans-serif;transition:all .18s;white-space:nowrap;
+}
+.btn-primary{background:var(--sun);color:#0f1b16}
+.btn-primary:hover{background:#ffda66;transform:translateY(-1px)}
+.btn-ghost{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--line)}
+.btn-ghost:hover{background:rgba(255,255,255,.15)}
+
+.card{
+  background:var(--soft);border:1px solid var(--line);border-radius:20px;
+  padding:26px;margin-bottom:24px;
+}
+.profile-top{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;
+  padding-bottom:20px;border-bottom:1px solid var(--line);margin-bottom:20px;
+}
+.profile-id{display:flex;align-items:center;gap:16px}
+.avatar{
+  width:62px;height:62px;border-radius:16px;display:grid;place-items:center;
+  font-size:28px;font-weight:800;background:rgba(79,174,90,.2);border:1px solid rgba(79,174,90,.45);
+  color:#fff;flex-shrink:0;
+}
+.player-name{font-size:26px;font-weight:800;line-height:1.15;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.badge{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
+  font-size:12px;font-weight:700;border:1px solid var(--line);background:rgba(255,255,255,.06);
+}
+.badge.online{background:rgba(79,174,90,.2);border-color:rgba(79,174,90,.5);color:#86efac}
+.badge.offline{color:var(--mute)}
+.badge.role{background:rgba(255,200,61,.16);border-color:rgba(255,200,61,.4);color:var(--sun)}
+
+.stats-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;
+}
+.stat-tile{
+  background:rgba(15,27,22,.6);border:1px solid var(--line);border-radius:14px;padding:16px;
+}
+.stat-label{font-size:12.5px;color:var(--mute);margin-bottom:4px}
+.stat-val{font-size:22px;font-weight:800;font-family:'Bricolage Grotesque',sans-serif;color:#fff}
+
+.msg-box{
+  text-align:center;padding:24px;border-radius:16px;border:1px solid var(--line);
+  background:var(--soft);margin-bottom:24px;color:var(--mute);
+}
+.msg-box.err{border-color:rgba(239,68,68,.45);color:#fca5a5}
+
+.top-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px}
+.top-row{
+  display:flex;align-items:center;justify-content:space-between;padding:10px 14px;
+  background:rgba(15,27,22,.55);border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);transition:border-color .15s;
+}
+.top-row:hover{border-color:var(--sun);text-decoration:none}
+
+footer{text-align:center;padding:28px 20px;border-top:1px solid var(--line);color:var(--mute);font-size:13.5px}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <a href="/" class="logo"><span>🏡</span> Pixel Village</a>
+  <ul class="nav-links">
+    <li><a href="/" id="navHome">Home</a></li>
+    <li><a href="/updates" id="navUpdates">📰 Updates</a></li>
+    <li><a href="/wiki" id="navWiki">📖 Wiki</a></li>
+    <li><a href="/player" class="active" id="navPlayers">🏅 Profiles</a></li>
+    <li><a href="/cabinet" id="navCabinet">👤 Cabinet</a></li>
+  </ul>
+  <div class="nav-right">
+    <a href="/#download" class="btn-nav-dl" id="navDownload">Download</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <div class="hero-head">
+    <h1 id="pageTitle">🏅 Player Profiles</h1>
+    <p id="pageDesc">Look up any Pixel Village player profile, stats, and fishing record</p>
+  </div>
+
+  <form class="search-box" id="searchForm">
+    <input type="text" id="playerInput" placeholder="Enter player nickname..." autocomplete="off" required>
+    <button type="submit" class="btn btn-primary" id="searchBtn">Search</button>
+  </form>
+
+  <div id="statusBox" class="msg-box" style="display:none"></div>
+
+  <section id="profileCard" class="card" style="display:none">
+    <div class="profile-top">
+      <div class="profile-id">
+        <div class="avatar" id="pAvatar">🏡</div>
+        <div>
+          <div class="player-name">
+            <span id="pName">Player</span>
+            <span class="badge role" id="pRole" style="display:none"></span>
+            <span class="badge offline" id="pStatus">Offline</span>
+          </div>
+          <div style="color:var(--mute);font-size:13.5px;margin-top:4px" id="pDiscord">Discord: Not linked</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-ghost" id="copyBtn">🔗 Copy Profile Link</button>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-tile">
+        <div class="stat-label" id="lblScore">⭐ Score</div>
+        <div class="stat-val" id="vScore">0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label" id="lblGold">🪙 Gold</div>
+        <div class="stat-val" id="vGold">0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label" id="lblHouses">🏠 Houses Built</div>
+        <div class="stat-val" id="vHouses">0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label" id="lblFish">🐟 Best Fish</div>
+        <div class="stat-val" id="vFish">0.00 kg</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-label" id="lblStreak">🔥 Daily Streak</div>
+        <div class="stat-val" id="vStreak">0</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 id="topTitle">🏆 Top Players</h2>
+    <div class="top-grid" id="topList"></div>
+  </section>
+</main>
+
+<footer>
+  <p id="footerText">© 2026 Pixel Village. <a href="/">Home</a> • <a href="/wiki">Wiki</a> • <a href="/updates">Updates</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Server Status</a> • <a href="/privacy">Privacy</a> • <a href="/terms">Terms</a></p>
+</footer>
+
+<script>
+const API_BASE = 'https://api.pixel-village.online';
+const ROLE_LABELS = {
+  owner: 'OWNER',
+  developer: 'DEV',
+  dev: 'DEV',
+  admin: 'ADMIN',
+  moderator: 'MOD',
+};
+
+const i18n = {
+  uk: {
+    title: 'Профілі гравців — Pixel Village',
+    nav_home: 'Головна',
+    nav_updates: '📰 Оновлення',
+    nav_wiki: '📖 База знань',
+    nav_players: '🏅 Профілі',
+    nav_cabinet: '👤 Кабінет',
+    nav_download: 'Завантажити',
+    page_title: '🏅 Профілі гравців',
+    page_desc: 'Знайдіть будь-якого гравця Pixel Village, його статистику та рекорд риболовлі',
+    placeholder: 'Введіть нікнейм гравця...',
+    search: 'Знайти',
+    copy: '🔗 Скопіювати посилання',
+    copied: '✅ Скопійовано!',
+    online: '🟢 Онлайн',
+    offline: '⚪ Офлайн',
+    discord_linked: 'Discord привʼязано: ',
+    discord_none: 'Discord: не привʼязано',
+    score: '⭐ Очки',
+    gold: '🪙 Золото',
+    houses: '🏠 Будинків',
+    fish: '🐟 Рекорд риби',
+    streak: '🔥 Серія днів',
+    top_title: '🏆 Топ гравців',
+    loading: 'Завантаження профілю...',
+    not_found: 'Гравця з таким нікнеймом не знайдено.',
+    footer: '© 2026 Pixel Village. <a href="/">Головна</a> • <a href="/wiki">База знань</a> • <a href="/updates">Оновлення</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a> • <a href="/privacy">Приватність</a> • <a href="/terms">Умови</a>'
+  },
+  en: {
+    title: 'Player Profiles — Pixel Village',
+    nav_home: 'Home',
+    nav_updates: '📰 Updates',
+    nav_wiki: '📖 Wiki',
+    nav_players: '🏅 Profiles',
+    nav_cabinet: '👤 Cabinet',
+    nav_download: 'Download',
+    page_title: '🏅 Player Profiles',
+    page_desc: 'Look up any Pixel Village player profile, stats, and fishing record',
+    placeholder: 'Enter player nickname...',
+    search: 'Search',
+    copy: '🔗 Copy Profile Link',
+    copied: '✅ Copied!',
+    online: '🟢 Online',
+    offline: '⚪ Offline',
+    discord_linked: 'Discord linked: ',
+    discord_none: 'Discord: Not linked',
+    score: '⭐ Score',
+    gold: '🪙 Gold',
+    houses: '🏠 Houses Built',
+    fish: '🐟 Best Fish',
+    streak: '🔥 Daily Streak',
+    top_title: '🏆 Top Players',
+    loading: 'Loading profile...',
+    not_found: 'Player not found.',
+    footer: '© 2026 Pixel Village. <a href="/">Home</a> • <a href="/wiki">Wiki</a> • <a href="/updates">Updates</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Server Status</a> • <a href="/privacy">Privacy</a> • <a href="/terms">Terms</a>'
+  },
+  ru: {
+    title: 'Профили игроков — Pixel Village',
+    nav_home: 'Главная',
+    nav_updates: '📰 Обновления',
+    nav_wiki: '📖 База знаний',
+    nav_players: '🏅 Профили',
+    nav_cabinet: '👤 Кабинет',
+    nav_download: 'Скачать',
+    page_title: '🏅 Профили игроков',
+    page_desc: 'Найдите любого игрока Pixel Village, его статистику и рекорд рыбалки',
+    placeholder: 'Введите никнейм игрока...',
+    search: 'Найти',
+    copy: '🔗 Скопировать ссылку',
+    copied: '✅ Скопировано!',
+    online: '🟢 Онлайн',
+    offline: '⚪ Офлайн',
+    discord_linked: 'Discord привязан: ',
+    discord_none: 'Discord: не привязан',
+    score: '⭐ Очки',
+    gold: '🪙 Золото',
+    houses: '🏠 Домов',
+    fish: '🐟 Рекорд рыбы',
+    streak: '🔥 Серия дней',
+    top_title: '🏆 Топ игроков',
+    loading: 'Загрузка профиля...',
+    not_found: 'Игрок с таким никнеймом не найден.',
+    footer: '© 2026 Pixel Village. <a href="/">Главная</a> • <a href="/wiki">База знаний</a> • <a href="/updates">Обновления</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a> • <a href="/privacy">Приватность</a> • <a href="/terms">Условия</a>'
+  }
+};
+
+let currentLang = localStorage.getItem('lang') || 'en';
+let currentPlayerData = null;
+
+function t() {
+  return i18n[currentLang] || i18n.en;
+}
+
+function setLang(lang) {
+  currentLang = i18n[lang] ? lang : 'en';
+  localStorage.setItem('lang', currentLang);
+  document.documentElement.lang = currentLang;
+  const tr = t();
+  document.title = tr.title;
+  const set = (id, val, html) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (html) el.innerHTML = val;
+    else el.textContent = val;
+  };
+  set('navHome', tr.nav_home);
+  set('navUpdates', tr.nav_updates);
+  set('navWiki', tr.nav_wiki);
+  set('navPlayers', tr.nav_players);
+  set('navCabinet', tr.nav_cabinet);
+  set('navDownload', tr.nav_download);
+  set('pageTitle', tr.page_title);
+  set('pageDesc', tr.page_desc);
+  document.getElementById('playerInput').placeholder = tr.placeholder;
+  set('searchBtn', tr.search);
+  set('copyBtn', tr.copy);
+  set('lblScore', tr.score);
+  set('lblGold', tr.gold);
+  set('lblHouses', tr.houses);
+  set('lblFish', tr.fish);
+  set('lblStreak', tr.streak);
+  set('topTitle', tr.top_title);
+  set('footerText', tr.footer, true);
+  if (currentPlayerData) renderPlayer(currentPlayerData);
+}
+
+function getInitialPlayerName() {
+  const path = window.location.pathname;
+  if (path.startsWith('/player/')) {
+    const slug = decodeURIComponent(path.slice('/player/'.length)).replace(/\/+$/, '');
+    if (slug) return slug;
+  }
+  const params = new URLSearchParams(window.location.search);
+  return (params.get('name') || '').trim();
+}
+
+function renderPlayer(data) {
+  currentPlayerData = data;
+  const tr = t();
+  const p = data.player;
+  const card = document.getElementById('profileCard');
+  document.getElementById('statusBox').style.display = 'none';
+  card.style.display = 'block';
+
+  document.getElementById('pAvatar').textContent = (p.username || '?').slice(0, 1).toUpperCase();
+  document.getElementById('pName').textContent = p.username;
+  document.title = `${p.username} — Pixel Village`;
+
+  const roleEl = document.getElementById('pRole');
+  const roleLabel = ROLE_LABELS[p.role];
+  if (roleLabel) {
+    roleEl.textContent = roleLabel;
+    roleEl.style.display = 'inline-flex';
+  } else {
+    roleEl.style.display = 'none';
+  }
+
+  const st = document.getElementById('pStatus');
+  st.textContent = data.online ? tr.online : tr.offline;
+  st.className = `badge ${data.online ? 'online' : 'offline'}`;
+
+  document.getElementById('pDiscord').textContent = p.discord_linked
+    ? `${tr.discord_linked}${p.discord_username || 'OK'}`
+    : tr.discord_none;
+
+  document.getElementById('vScore').textContent = String(p.score ?? 0);
+  document.getElementById('vGold').textContent = String(p.gold ?? 0);
+  document.getElementById('vHouses').textContent = String(p.houses ?? 0);
+  document.getElementById('vFish').textContent = `${Number(p.big_fish || 0).toFixed(2)} kg`;
+  document.getElementById('vStreak').textContent = String(p.daily_streak ?? 0);
+}
+
+async function loadPlayer(name, pushUrl = true) {
+  const clean = name.trim();
+  if (!clean) return;
+  const tr = t();
+  const box = document.getElementById('statusBox');
+  box.className = 'msg-box';
+  box.textContent = tr.loading;
+  box.style.display = 'block';
+  document.getElementById('profileCard').style.display = 'none';
+
+  if (pushUrl && window.location.pathname !== `/player/${encodeURIComponent(clean)}`) {
+    history.pushState({ name: clean }, '', `/player/${encodeURIComponent(clean)}`);
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/player/${encodeURIComponent(clean)}`);
+    if (!res.ok) throw new Error('Not found');
+    const data = await res.json();
+    if (!data || !data.player) throw new Error('Not found');
+    renderPlayer(data);
+  } catch {
+    currentPlayerData = null;
+    box.className = 'msg-box err';
+    box.textContent = tr.not_found;
+  }
+}
+
+async function loadLeaderboard() {
+  try {
+    const res = await fetch(`${API_BASE}/api/leaderboard`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const rows = Array.isArray(data.score) ? data.score.slice(0, 10) : [];
+    const list = document.getElementById('topList');
+    list.innerHTML = '';
+    rows.forEach((r, idx) => {
+      const a = document.createElement('a');
+      a.className = 'top-row';
+      a.href = `/player/${encodeURIComponent(r.username)}`;
+      a.addEventListener('click', ev => {
+        ev.preventDefault();
+        document.getElementById('playerInput').value = r.username;
+        loadPlayer(r.username);
+      });
+      const left = document.createElement('span');
+      left.textContent = `${idx + 1}. ${r.username}`;
+      const right = document.createElement('strong');
+      right.textContent = `⭐ ${r.score ?? 0}`;
+      a.appendChild(left);
+      a.appendChild(right);
+      list.appendChild(a);
+    });
+  } catch {}
+}
+
+document.getElementById('searchForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  loadPlayer(document.getElementById('playerInput').value);
+});
+
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('copyBtn');
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    btn.textContent = t().copied;
+    setTimeout(() => { btn.textContent = t().copy; }, 2000);
+  } catch {}
+});
+
+window.addEventListener('popstate', () => {
+  const name = getInitialPlayerName();
+  if (name) {
+    document.getElementById('playerInput').value = name;
+    loadPlayer(name, false);
+  }
+});
+
+setLang(currentLang);
+loadLeaderboard();
+const initName = getInitialPlayerName();
+if (initName) {
+  document.getElementById('playerInput').value = initName;
+  loadPlayer(initName, false);
+}
+</script>
+<script src="/lang-picker.js"></script>
+</body>
+</html>

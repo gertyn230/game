@@ -237,6 +237,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
     <li><a href="/" id="navHome">Головна</a></li>
     <li><a href="/updates" id="navUpdates">📰 Оновлення</a></li>
     <li><a href="/wiki" class="active" id="navWiki">📖 База знань</a></li>
+    <li><a href="/player" id="navPlayers">🏅 Профілі</a></li>
     <li><a href="/cabinet" id="navCabinet">👤 Кабінет</a></li>
     <li><a href="/#download" class="btn-nav-dl" id="navDownload">Завантажити</a></li>
   </ul>
@@ -251,6 +252,9 @@ html, body { overflow-x: hidden; max-width: 100%; }
   <div class="page-header">
     <h1 id="pageTitle">База знань Pixel Village</h1>
     <p id="pageDesc">Все, що потрібно знати про виживання, крафт, інструменти та будівництво</p>
+    <div style="max-width:460px;margin:20px auto 0">
+      <input id="wikiSearch" type="search" placeholder="🔍 Пошук по базі знань..." style="width:100%;padding:12px 16px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:#fff;font:500 15px 'DM Sans',sans-serif;outline:none">
+    </div>
   </div>
 
   <!-- Керування -->
@@ -340,6 +344,25 @@ html, body { overflow-x: hidden; max-width: 100%; }
       </div>
     </div>
   </div>
+
+  <!-- Село, Жителі та Боси -->
+  <div class="guide-sec">
+    <h2 id="secVillageTitle">🏘️ Село, Жителі та Боси</h2>
+    <div class="guide-grid">
+      <div class="guide-item">
+        <h3 id="vilNpcTitle">🧑‍🌾 Жителі села (NPC)</h3>
+        <p id="vilNpcDesc">Кожен побудований будинок приваблює жителя. Жителі гуляють біля поселення та періодично приносять подарунки: золото або ресурси.</p>
+      </div>
+      <div class="guide-item">
+        <h3 id="vilBossTitle">💀 Міні-боси та Шахта</h3>
+        <p id="vilBossDesc">У світі та біля шахт зʼявляються сильні боси з видимою шкалою HP та унікальним лутом. Беріть із собою кольчугу, спис і зілля лікування.</p>
+      </div>
+      <div class="guide-item">
+        <h3 id="vilMarketTitle">🏪 Ринок та Лідерборд</h3>
+        <p id="vilMarketDesc">Продавайте зайві ресурси іншим гравцям на ігровому ринку, збирайте золото та змагайтеся у рейтингу на <a href="/player">сторінці профілів</a>.</p>
+      </div>
+    </div>
+  </div>
 </div>
 
 <footer>
@@ -353,8 +376,10 @@ const translations = {
     nav_home: 'Головна',
     nav_updates: '📰 Оновлення',
     nav_wiki: '📖 База знань',
+    nav_players: '🏅 Профілі',
     nav_cabinet: '👤 Кабінет',
     nav_download: 'Завантажити',
+    search_ph: '🔍 Пошук по базі знань...',
     page_title: 'База знань Pixel Village',
     page_desc: 'Все, що потрібно знати про виживання, крафт, інструменти та будівництво',
     sec_controls: '🎮 Керування у грі',
@@ -391,15 +416,24 @@ const translations = {
     an_wolf_d: 'Якщо підійти до вовка зі шматком м\'яса в інвентарі та натиснути <span class="key-badge">T</span>, він стане вашим вірним псом-охоронцем!',
     an_bear_t: '🐻 Ведмеді',
     an_bear_d: 'Небезпечні лісові хижаки. Не підходьте без списа або теплого одягу!',
-    footer: '© 2026 Pixel Village. <a href="/">Головна</a> • <a href="/cabinet">Особистий кабінет</a> • <a href="/updates">Оновлення</a> • <a href="/privacy">Політика конфіденційності</a> • <a href="/terms">Умови використання</a>'
+    sec_village: '🏘️ Село, Жителі та Боси',
+    vil_npc_t: '🧑‍🌾 Жителі села (NPC)',
+    vil_npc_d: 'Кожен побудований будинок приваблює жителя. Жителі гуляють біля поселення та періодично приносять подарунки: золото або ресурси.',
+    vil_boss_t: '💀 Міні-боси та Шахта',
+    vil_boss_d: 'У світі та біля шахт зʼявляються сильні боси з видимою шкалою HP та унікальним лутом. Беріть із собою кольчугу, спис і зілля лікування.',
+    vil_market_t: '🏪 Ринок та Лідерборд',
+    vil_market_d: 'Продавайте зайві ресурси іншим гравцям на ігровому ринку, збирайте золото та змагайтеся у рейтингу на <a href="/player">сторінці профілів</a>.',
+    footer: '© 2026 Pixel Village. <a href="/">Головна</a> • <a href="/player">Профілі</a> • <a href="/cabinet">Особистий кабінет</a> • <a href="/updates">Оновлення</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a> • <a href="/privacy">Приватність</a> • <a href="/terms">Умови</a>'
   },
   en: {
     title: 'Knowledge Base & Guide — Pixel Village',
     nav_home: 'Home',
     nav_updates: '📰 Updates',
     nav_wiki: '📖 Knowledge Base',
+    nav_players: '🏅 Profiles',
     nav_cabinet: '👤 Cabinet',
     nav_download: 'Download',
+    search_ph: '🔍 Search the knowledge base...',
     page_title: 'Pixel Village Knowledge Base',
     page_desc: 'Everything you need to know about survival, crafting, tools, and village building',
     sec_controls: '🎮 In-Game Controls',
@@ -436,15 +470,24 @@ const translations = {
     an_wolf_d: 'Approach a wild wolf with meat in your inventory and press <span class="key-badge">T</span> to make it your loyal guard dog!',
     an_bear_t: '🐻 Bears',
     an_bear_d: 'Dangerous forest predators. Do not engage without a spear or warm protective armor!',
-    footer: '© 2026 Pixel Village. <a href="/">Home</a> • <a href="/cabinet">Cabinet</a> • <a href="/updates">Updates</a> • <a href="/privacy">Privacy Policy</a> • <a href="/terms">Terms of Service</a>'
+    sec_village: '🏘️ Village, NPCs & Mini-Bosses',
+    vil_npc_t: '🧑‍🌾 Villagers (NPCs)',
+    vil_npc_d: 'Every built house attracts a villager. Villagers roam around your settlement and periodically bring you gifts of gold or resources.',
+    vil_boss_t: '💀 Mini-Bosses & Mine Raids',
+    vil_boss_d: 'Tough mini-bosses spawn in the world and near mines with visible HP bars and unique loot. Bring chainmail, a spear, and healing potions.',
+    vil_market_t: '🏪 Market & Leaderboards',
+    vil_market_d: 'Sell spare resources on the in-game market, earn gold, and compete on the <a href="/player">Player Profiles & Leaderboards</a> page.',
+    footer: '© 2026 Pixel Village. <a href="/">Home</a> • <a href="/player">Profiles</a> • <a href="/cabinet">Cabinet</a> • <a href="/updates">Updates</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Server Status</a> • <a href="/privacy">Privacy Policy</a> • <a href="/terms">Terms of Service</a>'
   },
   ru: {
     title: 'База знаний и Гайд — Pixel Village',
     nav_home: 'Главная',
     nav_updates: '📰 Обновления',
     nav_wiki: '📖 База знаний',
+    nav_players: '🏅 Профили',
     nav_cabinet: '👤 Кабинет',
     nav_download: 'Скачать',
+    search_ph: '🔍 Поиск по базе знаний...',
     page_title: 'База знаний Pixel Village',
     page_desc: 'Всё, что нужно знать о выживании, крафте, инструментах и строительстве деревни',
     sec_controls: '🎮 Управление в игре',
@@ -481,7 +524,14 @@ const translations = {
     an_wolf_d: 'Подойдите к волку с куском мяса в инвентаре и нажмите <span class="key-badge">T</span>, чтобы сделать его верным защитником!',
     an_bear_t: '🐻 Медведи',
     an_bear_d: 'Опасные лесные хищники. Не подходите без копья или тёплой защитной одежды!',
-    footer: '© 2026 Pixel Village. <a href="/">Главная</a> • <a href="/cabinet">Личный кабинет</a> • <a href="/updates">Обновления</a> • <a href="/privacy">Политика конфиденциальности</a> • <a href="/terms">Условия использования</a>'
+    sec_village: '🏘️ Деревня, Жители и Боссы',
+    vil_npc_t: '🧑‍🌾 Жители деревни (NPC)',
+    vil_npc_d: 'Каждый построенный дом привлекает жителя. Жители гуляют рядом с поселением и периодически приносят подарки: золото или ресурсы.',
+    vil_boss_t: '💀 Мини-боссы и Шахта',
+    vil_boss_d: 'В мире и у шахт появляются сильные боссы с видимой полосой HP и уникальным лутом. Берите с собой кольчугу, копьё и зелья лечения.',
+    vil_market_t: '🏪 Рынок и Лидерборд',
+    vil_market_d: 'Продавайте лишние ресурсы другим игрокам на рынке, копите золото и соревнуйтесь на <a href="/player">странице профилей</a>.',
+    footer: '© 2026 Pixel Village. <a href="/">Главная</a> • <a href="/player">Профили</a> • <a href="/cabinet">Личный кабинет</a> • <a href="/updates">Обновления</a> • <a href="https://status.pixel-village.online" target="_blank" rel="noopener">Статус сервера</a> • <a href="/privacy">Приватность</a> • <a href="/terms">Условия</a>'
   }
 };
 
@@ -499,8 +549,10 @@ function setLang(lang) {
   if (el('navHome')) el('navHome').textContent = t.nav_home;
   if (el('navUpdates')) el('navUpdates').textContent = t.nav_updates;
   if (el('navWiki')) el('navWiki').textContent = t.nav_wiki;
+  if (el('navPlayers')) el('navPlayers').textContent = t.nav_players;
   if (el('navCabinet')) el('navCabinet').textContent = t.nav_cabinet;
   if (el('navDownload')) el('navDownload').textContent = t.nav_download;
+  if (el('wikiSearch')) el('wikiSearch').placeholder = t.search_ph;
 
   if (el('pageTitle')) el('pageTitle').textContent = t.page_title;
   if (el('pageDesc')) el('pageDesc').textContent = t.page_desc;
@@ -543,7 +595,31 @@ function setLang(lang) {
   if (el('anBearTitle')) el('anBearTitle').textContent = t.an_bear_t;
   if (el('anBearDesc')) el('anBearDesc').innerHTML = t.an_bear_d;
 
+  if (el('secVillageTitle')) el('secVillageTitle').textContent = t.sec_village;
+  if (el('vilNpcTitle')) el('vilNpcTitle').textContent = t.vil_npc_t;
+  if (el('vilNpcDesc')) el('vilNpcDesc').innerHTML = t.vil_npc_d;
+  if (el('vilBossTitle')) el('vilBossTitle').textContent = t.vil_boss_t;
+  if (el('vilBossDesc')) el('vilBossDesc').innerHTML = t.vil_boss_d;
+  if (el('vilMarketTitle')) el('vilMarketTitle').textContent = t.vil_market_t;
+  if (el('vilMarketDesc')) el('vilMarketDesc').innerHTML = t.vil_market_d;
+
   if (el('footerText')) el('footerText').innerHTML = t.footer;
+}
+
+const searchInput = document.getElementById('wikiSearch');
+if (searchInput) {
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase();
+    document.querySelectorAll('.guide-sec').forEach(sec => {
+      let visibleCount = 0;
+      sec.querySelectorAll('.guide-item').forEach(item => {
+        const match = !q || item.textContent.toLowerCase().includes(q);
+        item.style.display = match ? '' : 'none';
+        if (match) visibleCount++;
+      });
+      sec.style.display = visibleCount > 0 ? '' : 'none';
+    });
+  });
 }
 
 const savedLang = localStorage.getItem('lang');

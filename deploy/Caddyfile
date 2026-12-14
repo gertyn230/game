@@ -61,6 +61,25 @@ admin.pixel-village.online {
     }
 }
 
+status.pixel-village.online {
+    reverse_proxy uptime-kuma:3001 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    header {
+        -Server
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    log {
+        output file /var/log/caddy/status.log
+        format json
+    }
+}
+
 http://pixel-village.online, http://www.pixel-village.online, https://pixel-village.online, https://www.pixel-village.online {
     root * /var/www/pixel-village
 
@@ -71,7 +90,11 @@ http://pixel-village.online, http://www.pixel-village.online, https://pixel-vill
     @has_html path_regexp html ^/(.*)\.html$
     redir @has_html /{re.html.1} 301
 
-    # 3. Serve static files with .html fallback
+    # 3. Player profile clean route (/player/Nickname -> /player.html)
+    @player_route path_regexp ^/player/[^/]+$
+    rewrite @player_route /player.html
+
+    # 4. Serve static files with .html fallback
     try_files {path} {path}.html /index.html
     file_server
 
