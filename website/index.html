@@ -2104,12 +2104,26 @@ function setLang(lang) {
   if (navA('#home')) navA('#home').textContent = t.nav_home;
   if (navA('#about')) navA('#about').textContent = t.nav_about;
   if (navA('#features')) navA('#features').textContent = t.nav_features;
-  if (navA('/leaderboard')) navA('/leaderboard').textContent = t.nav_leaderboard || (lang === 'en' ? '🏆 Leaderboard' : lang === 'ru' ? '🏆 Лидеры' : '🏆 Лідери');
-  if (navA('/store')) navA('/store').textContent = lang === 'en' ? '🛒 Store' : (lang === 'ru' ? '🛒 Магазин' : '🛒 Магазин');
+  const navExtra = {
+    en: { lb: '🏆 Leaderboard', store: '🛒 Store', sup: '📩 Support' },
+    uk: { lb: '🏆 Лідери', store: '🛒 Магазин', sup: '📩 Підтримка' },
+    pl: { lb: '🏆 Ranking', store: '🛒 Sklep', sup: '📩 Wsparcie' },
+    de: { lb: '🏆 Rangliste', store: '🛒 Shop', sup: '📩 Support' },
+    es: { lb: '🏆 Clasificación', store: '🛒 Tienda', sup: '📩 Soporte' },
+    fr: { lb: '🏆 Classement', store: '🛒 Boutique', sup: '📩 Support' },
+    pt: { lb: '🏆 Ranking', store: '🛒 Loja', sup: '📩 Suporte' },
+    it: { lb: '🏆 Classifica', store: '🛒 Negozio', sup: '📩 Supporto' },
+    tr: { lb: '🏆 Sıralama', store: '🛒 Mağaza', sup: '📩 Destek' },
+    nl: { lb: '🏆 Ranglijst', store: '🛒 Winkel', sup: '📩 Ondersteuning' },
+    cs: { lb: '🏆 Žebříček', store: '🛒 Obchod', sup: '📩 Podpora' },
+    ru: { lb: '🏆 Лидеры', store: '🛒 Магазин', sup: '📩 Поддержка' }
+  }[lang] || { lb: '🏆 Leaderboard', store: '🛒 Store', sup: '📩 Support' };
+  if (navA('/leaderboard')) navA('/leaderboard').textContent = t.nav_leaderboard || navExtra.lb;
+  if (navA('/store')) navA('/store').textContent = navExtra.store;
   if (navA('/wiki')) navA('/wiki').textContent = t.nav_wiki;
   if (navA('/updates')) navA('/updates').textContent = t.nav_updates;
   if ($('.btn-nav-acc')) $('.btn-nav-acc').textContent = t.nav_cabinet;
-  if (navA('/support')) navA('/support').textContent = t.nav_support || (lang === 'en' ? '📩 Support' : lang === 'ru' ? '📩 Поддержка' : '📩 Підтримка');
+  if (navA('/support')) navA('/support').textContent = t.nav_support || navExtra.sup;
   if (navA('#download')) navA('#download').textContent = t.nav_download;
 
   // Win секції
@@ -2228,11 +2242,25 @@ function setLang(lang) {
       ecoCards[idx].querySelector('p').textContent = c[1];
     }
   });
-  if ($('#ecoBtnStore')) $('#ecoBtnStore').textContent = lang === 'en' ? '🛒 Store & Promo' : (lang === 'ru' ? '🛒 Магазин и Промокоды' : '🛒 Магазин та Промокоди');
-  if ($('#ecoBtnLb')) $('#ecoBtnLb').textContent = lang === 'en' ? '🏆 Leaderboard & Market' : (lang === 'ru' ? '🏆 Лидеры и Рынок' : '🏆 Лідери та Ринок');
-  if ($('#ecoBtnProfiles')) $('#ecoBtnProfiles').textContent = lang === 'en' ? '🏅 Player Profiles' : (lang === 'ru' ? '🏅 Профили игроков' : '🏅 Профілі гравців');
-  if ($('#ecoBtnSupport')) $('#ecoBtnSupport').textContent = lang === 'en' ? '📩 Support' : (lang === 'ru' ? '📩 Поддержка' : '📩 Підтримка');
-  if ($('#ecoBtnStatus')) $('#ecoBtnStatus').textContent = lang === 'en' ? '🟢 Server Status' : (lang === 'ru' ? '🟢 Статус сервера' : '🟢 Статус сервера');
+  const ecoBtns = {
+    en: { store: '🛒 Store & Promo', lb: '🏆 Leaderboard & Market', prof: '🏅 Player Profiles', sup: '📩 Support', st: '🟢 Server Status' },
+    uk: { store: '🛒 Магазин та Промокоди', lb: '🏆 Лідери та Ринок', prof: '🏅 Профілі гравців', sup: '📩 Підтримка', st: '🟢 Статус сервера' },
+    pl: { store: '🛒 Sklep i Kody', lb: '🏆 Ranking i Rynek', prof: '🏅 Profile graczy', sup: '📩 Wsparcie', st: '🟢 Status serwera' },
+    de: { store: '🛒 Shop & Codes', lb: '🏆 Rangliste & Markt', prof: '🏅 Spielerprofile', sup: '📩 Support', st: '🟢 Serverstatus' },
+    es: { store: '🛒 Tienda y Códigos', lb: '🏆 Ranking y Mercado', prof: '🏅 Perfiles', sup: '📩 Soporte', st: '🟢 Estado' },
+    fr: { store: '🛒 Boutique & Codes', lb: '🏆 Classement & Marché', prof: '🏅 Profils', sup: '📩 Support', st: '🟢 Statut' },
+    pt: { store: '🛒 Loja e Códigos', lb: '🏆 Ranking e Mercado', prof: '🏅 Perfis', sup: '📩 Suporte', st: '🟢 Status' },
+    it: { store: '🛒 Negozio e Codici', lb: '🏆 Classifica e Mercato', prof: '🏅 Profili', sup: '📩 Supporto', st: '🟢 Stato' },
+    tr: { store: '🛒 Mağaza ve Kodlar', lb: '🏆 Sıralama ve Pazar', prof: '🏅 Profiller', sup: '📩 Destek', st: '🟢 Sunucu Durumu' },
+    nl: { store: '🛒 Winkel & Codes', lb: '🏆 Ranglijst & Markt', prof: '🏅 Profielen', sup: '📩 Ondersteuning', st: '🟢 Serverstatus' },
+    cs: { store: '🛒 Obchod a Kódy', lb: '🏆 Žebříček a Trh', prof: '🏅 Profily', sup: '📩 Podpora', st: '🟢 Stav serveru' },
+    ru: { store: '🛒 Магазин и Промокоды', lb: '🏆 Лидеры и Рынок', prof: '🏅 Профили игроков', sup: '📩 Поддержка', st: '🟢 Статус сервера' }
+  }[lang] || { store: '🛒 Store & Promo', lb: '🏆 Leaderboard & Market', prof: '🏅 Player Profiles', sup: '📩 Support', st: '🟢 Server Status' };
+  if ($('#ecoBtnStore')) $('#ecoBtnStore').textContent = ecoBtns.store;
+  if ($('#ecoBtnLb')) $('#ecoBtnLb').textContent = ecoBtns.lb;
+  if ($('#ecoBtnProfiles')) $('#ecoBtnProfiles').textContent = ecoBtns.prof;
+  if ($('#ecoBtnSupport')) $('#ecoBtnSupport').textContent = ecoBtns.sup;
+  if ($('#ecoBtnStatus')) $('#ecoBtnStatus').textContent = ecoBtns.st;
   if ($('#ecoBtnTg')) $('#ecoBtnTg').textContent = ed.tg;
   if ($('#ecoBtnWiki')) $('#ecoBtnWiki').textContent = ed.wiki;
   if ($('#ecoBtnCab')) $('#ecoBtnCab').textContent = ed.cab;
