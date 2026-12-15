@@ -291,6 +291,12 @@ fn open_url(url: &str) {
     }
 }
 
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn quad_main() {
+    main();
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     // Видалити старі backup файли з попередніх оновлень
