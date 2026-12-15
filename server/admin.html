@@ -882,6 +882,20 @@ input:focus, select:focus, textarea:focus {
         </div>
       </div>
 
+      <!-- Maintenance Mode Control -->
+      <div class="panel" style="background:linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(245, 158, 11, 0.06));border-color:rgba(239, 68, 68, 0.25);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <div class="panel-title" style="margin-bottom:2px;">🔧 Технічні роботи (Maintenance Mode)</div>
+            <div id="maintenanceStatusText" style="font-size:13px;color:var(--text-muted);">Сервер відкритий для всіх гравців</div>
+          </div>
+          <button class="btn btn-primary" id="btnToggleMaintenance" onclick="toggleMaintenance()">Увімкнути техроботи</button>
+        </div>
+        <div class="input-row">
+          <input type="text" id="maintenanceMsgInput" placeholder="Причина (напр. 'Оновлення сервера до v1.15.4, повернемось за 10 хв')" style="flex:1;min-width:260px;">
+        </div>
+      </div>
+
       <!-- World Events Control -->
       <div class="panel" style="background:linear-gradient(135deg, rgba(251, 191, 36, 0.08), rgba(239, 68, 68, 0.06));border-color:rgba(251, 191, 36, 0.25);">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
@@ -2442,6 +2456,39 @@ document.getElementById('btnSendQuickBroadcast').onclick = async function() {
     showToast(err.message, 'error');
   }
 };
+
+var _maintActive = false;
+async function refreshMaintenance() {
+  try {
+    var d = await api('GET', '/api/admin/maintenance');
+    _maintActive = !!d.active;
+    var st = document.getElementById('maintenanceStatusText');
+    var btn = document.getElementById('btnToggleMaintenance');
+    var inp = document.getElementById('maintenanceMsgInput');
+    if (inp && !inp.value && d.message) inp.value = d.message;
+    if (st) {
+      st.textContent = _maintActive ? ('🔴 АКТИВНІ ТЕХНІЧНІ РОБОТИ: ' + (d.message || '')) : '🟢 Сервер відкритий для всіх гравців';
+      st.style.color = _maintActive ? '#fca5a5' : 'var(--text-muted)';
+    }
+    if (btn) {
+      btn.textContent = _maintActive ? 'Вимкнути техроботи' : 'Увімкнути техроботи';
+      btn.style.background = _maintActive ? '#22c55e' : '#ef4444';
+      btn.style.color = '#fff';
+    }
+  } catch (e) {}
+}
+
+async function toggleMaintenance() {
+  var msg = (document.getElementById('maintenanceMsgInput')?.value || '').trim();
+  try {
+    var d = await api('POST', '/api/admin/maintenance', { active: !_maintActive, message: msg });
+    showToast(d.active ? ('Техроботи увімкнено (відключено гравців: ' + (d.kicked || 0) + ')') : 'Техроботи вимкнено!', 'success');
+    refreshMaintenance();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+refreshMaintenance();
 
 async function refreshWorldEvent() {
   try {

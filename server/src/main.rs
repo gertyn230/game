@@ -102,6 +102,8 @@ struct World {
     discord_outbox: std::collections::VecDeque<DiscordEvent>,
     record_big_fish: f32,
     active_event: Option<(String, String, Instant, u64)>,
+    maintenance: bool,
+    maintenance_message: String,
 }
 
 fn push_discord_event(w: &mut World, ev: DiscordEvent) {
@@ -486,6 +488,15 @@ async fn main() {
     let db = db::init_db().await.expect("Не вдалось підключитись до БД");
 
     let mut initial_world = World::default();
+    if let Ok(Some(v)) = db::get_config(&db, "maintenance_active").await {
+        initial_world.maintenance = v == "1" || v.eq_ignore_ascii_case("true");
+    }
+    initial_world.maintenance_message = db::get_config(&db, "maintenance_message")
+        .await
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Сервер на технічному обслуговуванні. Спробуйте пізніше.".to_string());
     if let Ok(bans) = db::load_active_bans(&db).await {
         initial_world.bans = bans;
     }
@@ -681,6 +692,8 @@ async fn main() {
         .route("/api/event", get(api_get_event))
         .route("/api/admin/event/start", post(api_admin_event_start))
         .route("/api/admin/event/stop", post(api_admin_event_stop))
+        .route("/api/maintenance", get(api_maintenance))
+        .route("/api/admin/maintenance", get(api_admin_maintenance).post(api_admin_maintenance_set))
         .route("/api/version", get(api_version))
         .route("/api/leaderboard", get(api_leaderboard))
         .route("/api/player/:username", get(api_public_player))
@@ -761,11 +774,18 @@ async fn api_version(State(app): State<App>) -> Json<serde_json::Value> {
         )
     };
 
+    let (maintenance, maintenance_message) = {
+        let w = app.world.lock().await;
+        (w.maintenance, w.maintenance_message.clone())
+    };
+
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "date": date,
         "changes": changes,
-        "download": "https://pixel-village.online/#download"
+        "download": "https://pixel-village.online/#download",
+        "maintenance": maintenance,
+        "maintenance_message": maintenance_message
     }))
 }
 
@@ -1441,6 +1461,21 @@ async fn handle_msg(app: &App, id: u32, text: &str) {
     }
     match msg {
         ClientMsg::Join { name, device_info } => {
+            if w.maintenance {
+                let is_staff = w
+                    .players
+                    .get(&id)
+                    .map(|c| db::role_level(&c.state.role) >= db::role_level("moderator"))
+                    .unwrap_or(false);
+                if !is_staff {
+                    let msg = format!("🔧 Технічні роботи: {}", w.maintenance_message);
+                    if let Some(c) = w.players.get(&id) {
+                        reply(c, &ServerMsg::Err { text: msg });
+                    }
+                    w.players.remove(&id);
+                    return;
+                }
+            }
             if let Some(n) = clean_name(&name) {
                 // Перевірка бану (по ніку або прив'язаному email акаунту)
                 let now = chrono::Utc::now().timestamp();
@@ -3499,6 +3534,94 @@ fn event_title_for_kind(kind: &str) -> Option<&'static str> {
         "meteor_shower" => Some("☄️ Meteor Shower (all resources restored)"),
         _ => None,
     }
+}
+
+#[derive(serde::Deserialize)]
+struct MaintenanceReq {
+    active: bool,
+    message: Option<String>,
+}
+
+async fn api_maintenance(State(app): State<App>) -> Json<serde_json::Value> {
+    let w = app.world.lock().await;
+    Json(serde_json::json!({
+        "active": w.maintenance,
+        "message": w.maintenance_message
+    }))
+}
+
+async fn api_admin_maintenance(State(app): State<App>, headers: HeaderMap) -> Response {
+    let client_ip = get_client_ip(&headers);
+    if let Err(status) = authorize_staff(&app, &headers, &client_ip, "moderator").await {
+        return status.into_response();
+    }
+    let w = app.world.lock().await;
+    Json(serde_json::json!({
+        "success": true,
+        "active": w.maintenance,
+        "message": w.maintenance_message
+    }))
+    .into_response()
+}
+
+async fn api_admin_maintenance_set(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(req): Json<MaintenanceReq>,
+) -> Response {
+    let client_ip = get_client_ip(&headers);
+    let staff = match authorize_staff(&app, &headers, &client_ip, "admin").await {
+        Ok(s) => s,
+        Err(status) => return status.into_response(),
+    };
+
+    let msg = req
+        .message
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(200).collect::<String>())
+        .unwrap_or_else(|| "Сервер на технічному обслуговуванні. Спробуйте пізніше.".to_string());
+
+    let mut kicked_count = 0usize;
+    {
+        let mut w = app.world.lock().await;
+        w.maintenance = req.active;
+        w.maintenance_message = msg.clone();
+
+        if req.active {
+            let notice = format!("🔧 Сервер переходить на технічні роботи: {}", msg);
+            let non_staff_ids: Vec<u32> = w
+                .players
+                .iter()
+                .filter(|(_, c)| db::role_level(&c.state.role) < db::role_level("moderator"))
+                .map(|(&pid, _)| pid)
+                .collect();
+            for pid in non_staff_ids {
+                if let Some(c) = w.players.remove(&pid) {
+                    reply(&c, &ServerMsg::Err { text: notice.clone() });
+                    kicked_count += 1;
+                }
+            }
+        }
+    }
+
+    let _ = db::set_config(&app.db, "maintenance_active", if req.active { "1" } else { "0" }).await;
+    let _ = db::set_config(&app.db, "maintenance_message", &msg).await;
+    let action_log = if req.active {
+        format!("Увімкнено технічні роботи (відключено гравців: {}): {}", kicked_count, msg)
+    } else {
+        "Вимкнено технічні роботи — сервер відкрито для всіх".to_string()
+    };
+    let _ = db::add_log(&app.db, &staff.actor_name, &action_log).await;
+
+    Json(serde_json::json!({
+        "success": true,
+        "active": req.active,
+        "message": msg,
+        "kicked": kicked_count
+    }))
+    .into_response()
 }
 
 async fn api_admin_event_start(
