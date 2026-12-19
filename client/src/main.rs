@@ -605,7 +605,26 @@ async fn main() {
                         g.inv[(offer.item as usize).min(NI - 1)] += offer.qty;
                         g.say(&format!("{}: {} ×{}", texts.bought, texts.item_names[(offer.item as usize).min(NI - 1)], offer.qty), now);
                     }
-                    ServerMsg::Err { text } => g.say(translate_messages::translate_message(&text, texts), now),
+                    ServerMsg::Err { text } => {
+                        let is_disconnect_err = text.contains("Технічні роботи")
+                            || text.contains("технічні роботи")
+                            || text.starts_with("Ви заблоковані")
+                            || text.starts_with("Вас було відключено")
+                            || text.starts_with("Вас відключено");
+                        let translated = translate_messages::translate_message(&text, texts).to_string();
+                        if is_disconnect_err {
+                            game_state.menu.notice = Some(translated);
+                            game_state.in_game = false;
+                            game_state.menu.state = MenuState::MainMenu;
+                            connected = false;
+                            my_id = None;
+                            others.clear();
+                            market.clear();
+                            online = 0;
+                        } else {
+                            g.say(&translated, now);
+                        }
+                    }
                     ServerMsg::Chat { sender, role, text } => {
                         chat_log.push((sender, role, text, now));
                         if chat_log.len() > 30 {
@@ -700,6 +719,7 @@ async fn main() {
                 audio.play("click");
                 match act {
                     MenuAction::Play | MenuAction::Continue | MenuAction::NewGame => {
+                        game_state.menu.notice = None;
                         if acc_ui.active.is_some() {
                             game_state.in_game = true;
                             game_state.menu.state = MenuState::InGame;

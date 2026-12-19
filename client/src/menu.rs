@@ -41,6 +41,7 @@ pub struct Menu {
     background: Option<Texture2D>,
     // Меню налаштувань
     pub settings_menu: SettingsMenu,
+    pub notice: Option<String>,
 }
 
 struct Particle {
@@ -113,6 +114,7 @@ impl Menu {
             stars,
             background: None,
             settings_menu: SettingsMenu::new(),
+            notice: None,
         }
     }
 
@@ -669,6 +671,32 @@ impl Menu {
             if clicked {
                 action = Some(*btn_action);
             }
+        }
+
+        if let Some(ref notice) = self.notice {
+            let bw = (sw * 0.82).min(680.0);
+            let bx = (sw - bw) * 0.5;
+            let by = 18.0;
+            let mut nfs = (fs * 0.68).clamp(13.0, 20.0) as u16;
+            let mut nm = measure_text(notice, Some(font), nfs, 1.0);
+            while nm.width > bw - 28.0 && nfs > 11 {
+                nfs -= 1;
+                nm = measure_text(notice, Some(font), nfs, 1.0);
+            }
+            let bh = nm.height + 20.0;
+            draw_rectangle(bx, by, bw, bh, Color::from_rgba(127, 29, 29, 225));
+            draw_rectangle_lines(bx, by, bw, bh, 2.0, Color::from_rgba(248, 113, 113, 255));
+            draw_text_ex(
+                notice,
+                bx + (bw - nm.width) * 0.5,
+                by + bh * 0.5 + nm.height * 0.34,
+                TextParams {
+                    font: Some(font),
+                    font_size: nfs,
+                    color: Color::from_rgba(254, 226, 226, 255),
+                    ..Default::default()
+                },
+            );
         }
 
         // Версія гри в правому нижньому куті
