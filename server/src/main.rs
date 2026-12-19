@@ -3878,8 +3878,8 @@ async fn api_store_checkout(
     let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().unwrap_or_else(|_| reqwest::Client::new());
 
     let mut basket_body = serde_json::json!({
-        "complete_url": "https://pixel-village.online/?store=success#store",
-        "cancel_url": "https://pixel-village.online/?store=cancel#store",
+        "complete_url": "https://pixel-village.online/store?store=success",
+        "cancel_url": "https://pixel-village.online/store?store=cancel",
         "custom": { "username": username }
     });
     if !private_key.is_empty() && client_ip.parse::<std::net::IpAddr>().is_ok() {

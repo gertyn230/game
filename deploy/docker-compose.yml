@@ -109,6 +109,30 @@ services:
         max-size: "5m"
         max-file: "3"
 
+  db-backup:
+    image: alpine:3.20
+    container_name: pixel-village-db-backup
+    restart: unless-stopped
+    volumes:
+      - game-data:/data:ro
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        apk add --no-cache sqlite >/dev/null &&
+        while true; do
+          if [ -f /data/game.db ]; then
+            sqlite3 /data/game.db ".backup '/backups/game-$$(date +%Y%m%d-%H%M%S).db'" &&
+            find /backups -name 'game-*.db' -type f -mtime +14 -delete;
+          fi;
+          sleep 86400;
+        done
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "2m"
+        max-file: "2"
+
 volumes:
   game-data:
     driver: local
