@@ -411,8 +411,15 @@ async fn main() {
 
     game_state.finish_loading();
 
+    let autoplay = std::env::args().any(|a| a == "--autoplay")
+        || std::env::var("PV_AUTOPLAY").map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false);
+    let mut autoplay_wander_angle = 0.7f32;
+    let mut autoplay_stuck_timer = 0.0f32;
+    let mut autoplay_last_pos = vec2(g.x, g.y);
+    let mut autoplay_craft_timer = 0.0f32;
+
     // Первый запуск: спрашиваем имя экранной клавиатурой.
-    let mut name_edit: Option<String> = if env_name.is_none() && saved.as_ref().is_none_or(|s| s.name.is_empty()) { Some(name.clone()) } else { None };
+    let mut name_edit: Option<String> = if !autoplay && env_name.is_none() && saved.as_ref().is_none_or(|s| s.name.is_empty()) { Some(name.clone()) } else { None };
     let mut kb_lang = 0usize;
     let mut save_t = 0.0f32;
     prevent_quit();
@@ -447,6 +454,14 @@ async fn main() {
         acc_ui.email = creds.email;
         acc_ui.password = creds.password;
         acc_ui.username = creds.username;
+    }
+    if autoplay {
+        if let (Ok(em), Ok(pw)) = (std::env::var("PV_AUTOPLAY_EMAIL"), std::env::var("PV_AUTOPLAY_PASSWORD")) {
+            if !em.trim().is_empty() && !pw.trim().is_empty() {
+                acc_ui.email = em.trim().to_string();
+                acc_ui.password = pw.trim().to_string();
+            }
+        }
     }
     let mut main_menu_account_open = false;
     let mut vkb = VirtualKbState::default();
@@ -488,6 +503,17 @@ async fn main() {
         let ring_r = base * 0.09;
         let mut out: Vec<ClientMsg> = vec![];
         let mut cmds: Vec<Cmd> = vec![];
+
+        if autoplay && !game_state.in_game && game_state.menu.state == MenuState::MainMenu && game_state.menu.notice.is_none() {
+            let has_creds = !acc_ui.email.is_empty() && !acc_ui.password.is_empty();
+            if acc_ui.active.is_some() || (!has_creds && now > 2.5) {
+                game_state.in_game = true;
+                game_state.menu.state = MenuState::InGame;
+                ui.menu = false;
+                main_menu_account_open = false;
+                name_edit = None;
+            }
+        }
 
         // Опитування результату нативного Google Sign-In на Android
         if let Ok(mut guard) = NATIVE_GOOGLE_RESULT.lock() {
@@ -1693,9 +1719,78 @@ async fn main() {
         let (mx, my) = mouse_position();
         let in_minimap_area = mx >= sw - base * 0.2 - pad - 10.0 && my <= pad + base * 0.2 + fs * 6.0;
         let mouse_act = !is_mobile && !ui.menu && name_edit.is_none() && !in_minimap_area && is_mouse_button_down(MouseButton::Left);
-        let hold = !typing && (settings.keybindings.is_action_down() || is_key_down(KeyCode::Space) || mouse_act || act_id.is_some());
+        let mut hold = !typing && (settings.keybindings.is_action_down() || is_key_down(KeyCode::Space) || mouse_act || act_id.is_some());
         if typing {
             dir = Vec2::ZERO;
+        } else if autoplay {
+            if g.hunger < 45.0 {
+                g.eat(now, texts);
+            }
+            if g.thirst < 45.0 {
+                g.drink(now, texts);
+            }
+            autoplay_craft_timer += dt;
+            if autoplay_craft_timer > 6.0 {
+                autoplay_craft_timer = 0.0;
+                for ri in [0usize, 1, 2, 3, 4, 8, 9] {
+                    if let Some(r) = RECIPES.get(ri) {
+                        if g.can_craft(r, now) {
+                            g.craft(ri, now, texts);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let cur_pos = vec2(g.x, g.y);
+            if cur_pos.distance(autoplay_last_pos) < 0.08 * dt * 20.0 {
+                autoplay_stuck_timer += dt;
+                if autoplay_stuck_timer > 1.8 {
+                    autoplay_wander_angle += 2.1;
+                    autoplay_stuck_timer = 0.0;
+                }
+            } else {
+                autoplay_stuck_timer = 0.0;
+            }
+            autoplay_last_pos = cur_pos;
+
+            let mut target: Option<(Vec2, f32)> = None;
+            if let Some(m) = g.mobs.iter().filter(|m| m.hp > 0.0).min_by(|a, b| {
+                cur_pos.distance(vec2(a.x, a.y)).partial_cmp(&cur_pos.distance(vec2(b.x, b.y))).unwrap_or(std::cmp::Ordering::Equal)
+            }) {
+                let d = cur_pos.distance(vec2(m.x, m.y));
+                if d < 5.0 {
+                    target = Some((vec2(m.x, m.y), d));
+                }
+            }
+            if target.is_none() {
+                let mut best_d = 35.0f32;
+                for n in &g.map.nodes {
+                    if n.hp == 0 || n.dead_until > now {
+                        continue;
+                    }
+                    if !matches!(n.kind, Kind::Tree | Kind::Rock | Kind::Bush | Kind::FeOre | Kind::CuOre | Kind::Coal) {
+                        continue;
+                    }
+                    let np = vec2(n.x as f32 + 0.5, n.y as f32 + 0.5);
+                    let d = cur_pos.distance(np);
+                    if d < best_d {
+                        best_d = d;
+                        target = Some((np, d));
+                    }
+                }
+            }
+            if let Some((tp, dist)) = target {
+                let v = tp - cur_pos;
+                if dist > 1.15 {
+                    dir = v.normalize_or_zero();
+                }
+                if dist < 1.65 {
+                    hold = true;
+                }
+            } else {
+                dir = vec2(autoplay_wander_angle.cos(), autoplay_wander_angle.sin());
+            }
         }
 
         // ---------- логика ----------

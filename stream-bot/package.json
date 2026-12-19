@@ -1,0 +1,12 @@
+{
+  "name": "pixel-village-stream-bot",
+  "version": "1.0.0",
+  "description": "24/7 Pixel Village autoplay streamer with TikTok Live Q&A overlay",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "tiktok-live-connector": "^1.2.3"
+  }
+}
